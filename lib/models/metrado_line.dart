@@ -1,3 +1,5 @@
+import '../utils/redondeo.dart';
+
 /// Línea de la Hoja de Metrados (estilo Delphin Express BIM 360 / S10):
 /// Columnas: Descripción | Elementos (veces) | Cant. x Elem. | Largo | Ancho | Alto | Parcial | Plano - Referencia
 /// En modo Fierro/Acero: Parcial (kg) = Elementos × Cant. x Elem. × Largo × PesoNominal(kg/m)
@@ -41,12 +43,12 @@ class MetradoLine {
     double r = veces * cantidadPorElemento;
     if (diametroAcero != null && pesosAceroKgPorMetro.containsKey(diametroAcero)) {
       final pesoUnit = pesosAceroKgPorMetro[diametroAcero]!;
-      return r * (largo ?? 1.0) * pesoUnit;
+      return Redondeo.metrado(r * (largo ?? 1.0) * pesoUnit);
     }
     if (largo != null) r *= largo!;
     if (ancho != null) r *= ancho!;
     if (alto != null) r *= alto!;
-    return r;
+    return Redondeo.metrado(r);
   }
 
   MetradoLine copyWith({

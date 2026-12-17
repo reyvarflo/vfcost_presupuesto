@@ -240,8 +240,8 @@ void main() {
         ancho: 1.20,
         alto: 0.60,
       );
-      // 4 * 1.20 * 1.20 * 0.60 = 3.456 m3
-      expect(line1.parcial, closeTo(3.456, 0.001));
+      // 4 * 1.20 * 1.20 * 0.60 = 3.456 m3 -> 3.46 (parcial redondeado a 2 decimales, S10)
+      expect(line1.parcial, closeTo(3.46, 1e-9));
 
       const line2 = MetradoLine(
         id: 'l2',
@@ -263,9 +263,9 @@ void main() {
         metradoLines: [line1, line2],
       );
 
-      // metradoEfectivo debe ser 3.456 + 3.600 = 7.056
-      expect(partida.metradoDeHoja, closeTo(7.056, 0.001));
-      expect(partida.metradoEfectivo, closeTo(7.056, 0.001));
+      // metradoEfectivo debe ser 3.46 + 3.60 = 7.06
+      expect(partida.metradoDeHoja, closeTo(7.06, 1e-9));
+      expect(partida.metradoEfectivo, closeTo(7.06, 1e-9));
     });
 
     test('Delphin Programacion computes duration from Rendimiento and lag', () {

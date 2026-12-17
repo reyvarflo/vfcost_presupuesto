@@ -1,3 +1,4 @@
+import '../utils/redondeo.dart';
 import 'apu_item.dart';
 import 'metrado_line.dart';
 import 'resource.dart';
@@ -83,10 +84,10 @@ class Partida {
   }
 
   /// Metrado total de la hoja de metrados
-  double get metradoDeHoja => metradoLines.fold(0.0, (s, l) => s + l.parcial);
+  double get metradoDeHoja => Redondeo.metrado(metradoLines.fold(0.0, (s, l) => s + l.parcial));
 
   /// Metrado vigente: el de la hoja si existe, si no el ingresado directamente
-  double get metradoEfectivo => metradoLines.isNotEmpty ? metradoDeHoja : metrado;
+  double get metradoEfectivo => metradoLines.isNotEmpty ? metradoDeHoja : Redondeo.metrado(metrado);
 
   /// Duración exacta en días con decimales (ej. 1.000 días en Delphin)
   double get duracionExactaDias {
@@ -106,59 +107,59 @@ class Partida {
   /// Subtotal de Mano de Obra en el APU (unitario)
   double get subtotalMO {
     if (isTitle) return 0.0;
-    return apuItems
+    return Redondeo.monto(apuItems
         .where((item) => item.type == ResourceType.manoDeObra)
-        .fold(0.0, (sum, item) => sum + item.calculateParcial());
+        .fold(0.0, (sum, item) => sum + item.calculateParcial()));
   }
 
   /// Subtotal de Materiales en el APU (unitario)
   double get subtotalMateriales {
     if (isTitle) return 0.0;
-    return apuItems
+    return Redondeo.monto(apuItems
         .where((item) => item.type == ResourceType.material)
-        .fold(0.0, (sum, item) => sum + item.calculateParcial());
+        .fold(0.0, (sum, item) => sum + item.calculateParcial(subtotalMO: subtotalMO)));
   }
 
   /// Subtotal de Equipos y Herramientas en el APU (unitario)
   double get subtotalEquipos {
     if (isTitle) return 0.0;
     final moTotal = subtotalMO;
-    return apuItems
+    return Redondeo.monto(apuItems
         .where((item) => item.type == ResourceType.equipo)
-        .fold(0.0, (sum, item) => sum + item.calculateParcial(subtotalMO: moTotal));
+        .fold(0.0, (sum, item) => sum + item.calculateParcial(subtotalMO: moTotal)));
   }
 
   /// Subtotal de Subcontratos en el APU (unitario)
   double get subtotalSubcontratos {
     if (isTitle) return 0.0;
-    return apuItems
+    return Redondeo.monto(apuItems
         .where((item) => item.type == ResourceType.subcontrato)
-        .fold(0.0, (sum, item) => sum + item.calculateParcial());
+        .fold(0.0, (sum, item) => sum + item.calculateParcial(subtotalMO: subtotalMO)));
   }
 
   /// Costo total de Mano de Obra de la partida (unitario * metrado)
-  double get costoManoObraTotal => isTitle ? 0.0 : subtotalMO * metradoEfectivo;
+  double get costoManoObraTotal => isTitle ? 0.0 : Redondeo.monto(subtotalMO * metradoEfectivo);
 
   /// Costo total de Materiales de la partida (unitario * metrado)
-  double get costoMaterialesTotal => isTitle ? 0.0 : subtotalMateriales * metradoEfectivo;
+  double get costoMaterialesTotal => isTitle ? 0.0 : Redondeo.monto(subtotalMateriales * metradoEfectivo);
 
   /// Costo total de Equipos de la partida (unitario * metrado)
-  double get costoEquiposTotal => isTitle ? 0.0 : subtotalEquipos * metradoEfectivo;
+  double get costoEquiposTotal => isTitle ? 0.0 : Redondeo.monto(subtotalEquipos * metradoEfectivo);
 
   /// Costo total de Subcontratos de la partida (unitario * metrado)
-  double get costoSubcontratosTotal => isTitle ? 0.0 : subtotalSubcontratos * metradoEfectivo;
+  double get costoSubcontratosTotal => isTitle ? 0.0 : Redondeo.monto(subtotalSubcontratos * metradoEfectivo);
 
   /// Costo Directo Unitario. Si la partida no tiene APU se usa el precio ingresado manualmente.
   double calculateUnitPrice() {
     if (isTitle) return 0.0;
-    if (apuItems.isEmpty) return precioUnitario;
-    return subtotalMO + subtotalMateriales + subtotalEquipos + subtotalSubcontratos;
+    if (apuItems.isEmpty) return Redondeo.monto(precioUnitario);
+    return Redondeo.monto(subtotalMO + subtotalMateriales + subtotalEquipos + subtotalSubcontratos);
   }
 
   /// Costo parcial de la partida = metrado * precioUnitario
   double calculateParcial() {
     if (isTitle) return costoParcial;
-    return metradoEfectivo * calculateUnitPrice();
+    return Redondeo.monto(metradoEfectivo * calculateUnitPrice());
   }
 
   /// Recalcula aportes de MO y equipos (Cuadrilla × Jornada / Rendimiento),
@@ -167,7 +168,8 @@ class Partida {
     if (isTitle) return this;
     final m = metradoEfectivo;
     if (apuItems.isEmpty) {
-      return copyWith(metrado: m, costoParcial: m * precioUnitario);
+      final pu = Redondeo.monto(precioUnitario);
+      return copyWith(metrado: m, precioUnitario: pu, costoParcial: Redondeo.monto(m * pu));
     }
 
     final updatedItems = rendimiento > 0
@@ -175,7 +177,7 @@ class Partida {
             if ((item.type == ResourceType.manoDeObra || item.type == ResourceType.equipo) &&
                 !item.isPercentageOfMO &&
                 item.cuadrilla > 0) {
-              return item.copyWith(cantidad: (item.cuadrilla * jornada) / rendimiento);
+              return item.copyWith(cantidad: Redondeo.cantidad((item.cuadrilla * jornada) / rendimiento));
             }
             return item;
           }).toList()
@@ -183,7 +185,7 @@ class Partida {
 
     final temp = copyWith(apuItems: updatedItems, metrado: m);
     final pu = temp.calculateUnitPrice();
-    return temp.copyWith(precioUnitario: pu, costoParcial: m * pu);
+    return temp.copyWith(precioUnitario: pu, costoParcial: Redondeo.monto(m * pu));
   }
 
   Partida copyWith({

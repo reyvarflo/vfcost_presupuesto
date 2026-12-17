@@ -158,7 +158,7 @@ class _ProjectFormDialogState extends State<ProjectFormDialog> {
 
   void _submit() {
     if (_formKey.currentState?.validate() ?? false) {
-      final jornada = double.tryParse(_jornadaController.text) ?? 8.0;
+      final jornada = double.tryParse(_jornadaController.text.trim().replaceAll(',', '.')) ?? 8.0;
       final plazoDias = _calculatedPlazoDias;
       final prov = _provController.text.trim().toUpperCase();
       final dist = _distController.text.trim().toUpperCase();
@@ -654,14 +654,32 @@ class _ProjectFormDialogState extends State<ProjectFormDialog> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: TextFormField(
-                              controller: _currencySymbolController,
-                              style: const TextStyle(fontSize: 12),
+                            child: DropdownButtonFormField<String>(
+                              initialValue: ['S/.', 'S/', '\$', 'US\$', '€'].contains(_currencySymbolController.text.trim())
+                                  ? (_currencySymbolController.text.trim() == 'S/' ? 'S/.' : (_currencySymbolController.text.trim() == 'US\$' ? '\$' : _currencySymbolController.text.trim()))
+                                  : 'S/.',
+                              isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'Moneda',
                                 isDense: true,
                                 border: OutlineInputBorder(),
                               ),
+                              items: const [
+                                DropdownMenuItem(value: 'S/.', child: Text('S/. Soles', style: TextStyle(fontSize: 12))),
+                                DropdownMenuItem(value: '\$', child: Text('\$ Dólares USD', style: TextStyle(fontSize: 12))),
+                                DropdownMenuItem(value: '€', child: Text('€ Euros', style: TextStyle(fontSize: 12))),
+                              ],
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setState(() {
+                                  _currencySymbolController.text = v;
+                                  _currencyNameController.text = switch (v) {
+                                    '\$' => 'Dólares Americanos',
+                                    '€' => 'Euros',
+                                    _ => 'Soles',
+                                  };
+                                });
+                              },
                             ),
                           ),
                         ],

@@ -11,6 +11,7 @@ import '../models/resource.dart';
 import '../models/subpresupuesto.dart';
 import '../models/valorizacion.dart';
 import '../services/cronograma_service.dart';
+import '../services/formula_service.dart';
 import '../services/storage_service.dart';
 
 class PresupuestoProvider extends ChangeNotifier {
@@ -87,10 +88,18 @@ class PresupuestoProvider extends ChangeNotifier {
     DateTime? date,
     String currencySymbol = 'S/.',
     String currencyName = 'Soles',
+    double tipoCambio = 3.75,
     double jornada = 8.0,
     int plazoDias = 120,
     String tipoObra = 'Edificaciones',
     String naturaleza = 'Construcción',
+    String departamento = 'LIMA',
+    String provincia = 'LIMA',
+    String distrito = 'LIMA',
+    String localidad = '',
+    String modalidadEjecucion = 'Por contrata',
+    String metodoCalculoAcu = 'Por Rendimiento de Cuadrilla',
+    String hechoPor = 'Administrador',
   }) async {
     final subEstructuras = Subpresupuesto(
       id: _uuid.v4(),
@@ -108,10 +117,18 @@ class PresupuestoProvider extends ChangeNotifier {
       date: date ?? DateTime.now(),
       currencySymbol: currencySymbol,
       currencyName: currencyName,
+      tipoCambio: tipoCambio,
       jornada: jornada,
       plazoDias: plazoDias,
       tipoObra: tipoObra,
       naturaleza: naturaleza,
+      departamento: departamento,
+      provincia: provincia,
+      distrito: distrito,
+      localidad: localidad,
+      modalidadEjecucion: modalidadEjecucion,
+      metodoCalculoAcu: metodoCalculoAcu,
+      hechoPor: hechoPor,
       subpresupuestos: [subEstructuras],
       piePresupuesto: const PiePresupuesto(),
       formulaPolinomica: const FormulaPolinomica(),
@@ -445,8 +462,12 @@ class PresupuestoProvider extends ChangeNotifier {
   }
 
   // --- DELPHIN EXPRESS: BANCO DE PARTIDAS (PLANTILLAS) ---
-  Future<void> importPartidaFromLibrary(Partida template) async {
-    if (_activePresupuesto == null || activeSubpresupuesto == null) return;
+  Future<bool> importPartidaFromLibrary(Partida template) async {
+    if (_activePresupuesto == null ||
+        activeSubpresupuesto == null ||
+        _activePresupuesto!.isLocked) {
+      return false;
+    }
 
     // Generar nuevo código de ítem según las partidas existentes
     String newItemNumber = '01.01';
@@ -470,6 +491,10 @@ class PresupuestoProvider extends ChangeNotifier {
       unit: template.unit,
       metrado: template.metrado > 0 ? template.metrado : 10.0,
       rendimiento: template.rendimiento > 0 ? template.rendimiento : 1.0,
+      notes: template.notes,
+      especificacionDescripcion: template.especificacionDescripcion,
+      especificacionMedicion: template.especificacionMedicion,
+      especificacionPago: template.especificacionPago,
       apuItems: template.apuItems.map((item) {
         return item.copyWith(id: _uuid.v4());
       }).toList(),
@@ -478,6 +503,7 @@ class PresupuestoProvider extends ChangeNotifier {
     final currentPartidas = List<Partida>.from(activeSubpresupuesto!.partidas)..add(newPartida);
     _updateActiveSubPartidas(currentPartidas);
     await procesarPresupuesto();
+    return true;
   }
 
   // --- DELPHIN EXPRESS: PROGRAMACIÓN / CRONOGRAMA GANTT ---
@@ -522,9 +548,6 @@ class PresupuestoProvider extends ChangeNotifier {
     if (_activePresupuesto == null) return;
     final list = List<GastoGeneralItem>.from(_activePresupuesto!.gastosGenerales)..add(item);
     _activePresupuesto = _activePresupuesto!.copyWith(gastosGenerales: list);
-    if (_activePresupuesto!.usarGGDesagregado) {
-      _syncGGPie();
-    }
     await procesarPresupuesto();
   }
 
@@ -532,9 +555,6 @@ class PresupuestoProvider extends ChangeNotifier {
     if (_activePresupuesto == null) return;
     final list = _activePresupuesto!.gastosGenerales.map((g) => g.id == item.id ? item : g).toList();
     _activePresupuesto = _activePresupuesto!.copyWith(gastosGenerales: list);
-    if (_activePresupuesto!.usarGGDesagregado) {
-      _syncGGPie();
-    }
     await procesarPresupuesto();
   }
 
@@ -542,35 +562,28 @@ class PresupuestoProvider extends ChangeNotifier {
     if (_activePresupuesto == null) return;
     final list = _activePresupuesto!.gastosGenerales.where((g) => g.id != itemId).toList();
     _activePresupuesto = _activePresupuesto!.copyWith(gastosGenerales: list);
-    if (_activePresupuesto!.usarGGDesagregado) {
-      _syncGGPie();
-    }
     await procesarPresupuesto();
   }
 
   Future<void> toggleUsarGGDesagregado(bool value) async {
     if (_activePresupuesto == null) return;
     _activePresupuesto = _activePresupuesto!.copyWith(usarGGDesagregado: value);
-    if (value) {
-      _syncGGPie();
-    }
     await procesarPresupuesto();
   }
 
-  void _syncGGPie() {
-    if (_activePresupuesto == null) return;
-    final cd = _activePresupuesto!.totalCostoDirecto;
-    if (cd <= 0) return;
+  Presupuesto _applySyncedGGPie(Presupuesto p) {
+    final cd = p.totalCostoDirecto;
+    if (cd <= 0) return p;
 
-    final fijosMonto = _activePresupuesto!.totalGGFijosDesagregado;
-    final varMonto = _activePresupuesto!.totalGGVariablesDesagregado;
+    final fijosMonto = p.totalGGFijosDesagregado;
+    final varMonto = p.totalGGVariablesDesagregado;
 
-    final pctFijos = double.parse(((fijosMonto / cd) * 100).toStringAsFixed(2));
-    final pctVar = double.parse(((varMonto / cd) * 100).toStringAsFixed(2));
+    // Porcentaje sin truncar: así CD × % reproduce exactamente el monto desagregado.
+    final pctFijos = (fijosMonto / cd) * 100;
+    final pctVar = (varMonto / cd) * 100;
 
-    final currentPie = _activePresupuesto!.piePresupuesto;
-    _activePresupuesto = _activePresupuesto!.copyWith(
-      piePresupuesto: currentPie.copyWith(
+    return p.copyWith(
+      piePresupuesto: p.piePresupuesto.copyWith(
         porcentajeGGFijos: pctFijos,
         porcentajeGGVariables: pctVar,
       ),
@@ -681,7 +694,6 @@ class PresupuestoProvider extends ChangeNotifier {
       gastosGenerales: plantilla,
       usarGGDesagregado: true,
     );
-    _syncGGPie();
     await procesarPresupuesto();
   }
 
@@ -710,6 +722,14 @@ class PresupuestoProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reemplaza todos los índices base (Io) del proyecto en un solo guardado.
+  Future<void> setIndicesBase(Map<int, double> indices) async {
+    if (_activePresupuesto == null) return;
+    _activePresupuesto = _activePresupuesto!.copyWith(indicesBase: Map<int, double>.from(indices));
+    await _persistActivePresupuesto();
+    notifyListeners();
+  }
+
   Future<void> setIndiceBase(int iu, double valor) async {
     if (_activePresupuesto == null) return;
     final current = Map<int, double>.from(_activePresupuesto!.indicesBase);
@@ -726,7 +746,12 @@ class PresupuestoProvider extends ChangeNotifier {
     // Recalcular todo el presupuesto (partidas, rollups, Costo Directo y Pie)
     var processed = _activePresupuesto!.processAll();
 
-    // Actualizar automáticamente la Fórmula Polinómica preliminar por Índices Unificados
+    // Sincronizar porcentajes de Gastos Generales si utiliza desagregado analítico
+    if (processed.usarGGDesagregado) {
+      processed = _applySyncedGGPie(processed);
+    }
+
+    // Actualizar automáticamente la Fórmula Polinómica si no es edición manual
     processed = _autoGenerateFormulaPolinomica(processed);
 
     _activePresupuesto = processed;
@@ -736,105 +761,12 @@ class PresupuestoProvider extends ChangeNotifier {
 
   Presupuesto _autoGenerateFormulaPolinomica(Presupuesto p) {
     if (p.totalCostoDirecto <= 0) return p;
-
-    final cd = p.totalCostoDirecto;
-    final iuCostMap = <int, double>{};
-
-    for (final sub in p.subpresupuestos) {
-      for (final partida in sub.partidas) {
-        if (partida.isTitle) continue;
-        for (final apu in partida.apuItems) {
-          final iu = apu.unifiedIndex > 0 ? apu.unifiedIndex : (apu.type == ResourceType.manoDeObra ? 47 : 39);
-          final cost = apu.calculateParcial(subtotalMO: partida.subtotalMO) * partida.metrado;
-          iuCostMap[iu] = (iuCostMap[iu] ?? 0.0) + cost;
-        }
-      }
+    if (p.formulaManual && p.formulaPolinomica.monomios.isNotEmpty) {
+      return p;
     }
-
-    if (iuCostMap.isEmpty) return p;
-
-    // Calcular participación de GG y Utilidad
-    final ggUtilCost = p.totalGastosGenerales + p.totalUtilidad;
-    final totalPresupuestoSinIGV = cd + ggUtilCost;
-
-    // Generar monomios ponderados
-    final monomios = <Monomio>[];
-    int monomioIndex = 1;
-
-    // 1. Mano de Obra (IU 47)
-    final moCost = iuCostMap[47] ?? 0.0;
-    if (moCost > 0) {
-      final kMO = moCost / totalPresupuestoSinIGV;
-      monomios.add(Monomio(
-        monomioNumber: monomioIndex++,
-        symbol: 'MO',
-        coeficiente: double.parse(kMO.toStringAsFixed(3)),
-        submonomios: [
-          const Submonomio(
-            unifiedIndex: 47,
-            description: 'Mano de Obra inc. Leyes Sociales',
-            factor: 1.0,
-          ),
-        ],
-      ));
-    }
-
-    // 2. Materiales significativos (IU 21 Cemento, IU 2 Acero, etc.)
-    final matIndices = iuCostMap.keys.where((iu) => iu != 47 && iu != 37 && iu != 48 && iu != 49).toList();
-    for (final iu in matIndices) {
-      final cost = iuCostMap[iu] ?? 0.0;
-      final k = cost / totalPresupuestoSinIGV;
-      if (k >= 0.04 && monomios.length < 5) {
-        monomios.add(Monomio(
-          monomioNumber: monomioIndex++,
-          symbol: 'MAT_$iu',
-          coeficiente: double.parse(k.toStringAsFixed(3)),
-          submonomios: [
-            Submonomio(
-              unifiedIndex: iu,
-              description: 'Insumos Índice Unificado $iu',
-              factor: 1.0,
-            ),
-          ],
-        ));
-      }
-    }
-
-    // 3. Equipos y Maquinarias (IU 48 / 49 / 37)
-    final eqCost = (iuCostMap[48] ?? 0.0) + (iuCostMap[49] ?? 0.0) + (iuCostMap[37] ?? 0.0);
-    if (eqCost > 0 && monomios.length < 6) {
-      final kEQ = eqCost / totalPresupuestoSinIGV;
-      monomios.add(Monomio(
-        monomioNumber: monomioIndex++,
-        symbol: 'EQ',
-        coeficiente: double.parse(kEQ.toStringAsFixed(3)),
-        submonomios: [
-          const Submonomio(
-            unifiedIndex: 49,
-            description: 'Maquinaria y Equipo',
-            factor: 1.0,
-          ),
-        ],
-      ));
-    }
-
-    // Monomio final: Gastos Generales y Utilidad (IU 39)
-    final currentSum = monomios.fold(0.0, (sum, m) => sum + m.coeficiente);
-    final kGU = (1.0 - currentSum).clamp(0.05, 0.40);
-    monomios.add(Monomio(
-      monomioNumber: monomioIndex,
-      symbol: 'GU',
-      coeficiente: double.parse(kGU.toStringAsFixed(3)),
-      submonomios: [
-        const Submonomio(
-          unifiedIndex: 39,
-          description: 'Índice General de Precios al Consumidor (GG y Utilidad)',
-          factor: 1.0,
-        ),
-      ],
-    ));
-
-    return p.copyWith(formulaPolinomica: FormulaPolinomica(monomios: monomios));
+    final generated = FormulaService.generar(p);
+    if (generated.monomios.isEmpty) return p;
+    return p.copyWith(formulaPolinomica: generated);
   }
 
   Future<void> updatePiePresupuesto(PiePresupuesto pie) async {
@@ -843,9 +775,24 @@ class PresupuestoProvider extends ChangeNotifier {
     await procesarPresupuesto();
   }
 
-  Future<void> updateFormulaPolinomica(FormulaPolinomica formula) async {
+  Future<void> updateFormulaPolinomica(FormulaPolinomica formula, {bool manual = true}) async {
     if (_activePresupuesto == null) return;
-    _activePresupuesto = _activePresupuesto!.copyWith(formulaPolinomica: formula);
+    _activePresupuesto = _activePresupuesto!.copyWith(
+      formulaPolinomica: formula,
+      formulaManual: manual,
+    );
+    await _persistActivePresupuesto();
+    notifyListeners();
+  }
+
+  Future<void> regenerarFormulaPolinomicaAuto() async {
+    if (_activePresupuesto == null) return;
+    final processed = _activePresupuesto!.processAll().copyWith(formulaManual: false);
+    final generated = FormulaService.generar(processed);
+    _activePresupuesto = processed.copyWith(
+      formulaPolinomica: generated,
+      formulaManual: false,
+    );
     await _persistActivePresupuesto();
     notifyListeners();
   }
@@ -884,7 +831,10 @@ class PresupuestoProvider extends ChangeNotifier {
   }
 
   Future<bool> importarPresupuestoExterno(Presupuesto imported) async {
-    final processed = imported.processAll();
+    var processed = imported.processAll();
+    if (processed.usarGGDesagregado) {
+      processed = _applySyncedGGPie(processed);
+    }
     final withFormula = _autoGenerateFormulaPolinomica(processed);
 
     final refreshed = withFormula.copyWith(
@@ -906,7 +856,10 @@ class PresupuestoProvider extends ChangeNotifier {
     int count = 0;
 
     for (final raw in lista) {
-      final processed = raw.processAll();
+      var processed = raw.processAll();
+      if (processed.usarGGDesagregado) {
+        processed = _applySyncedGGPie(processed);
+      }
       final withFormula = _autoGenerateFormulaPolinomica(processed);
 
       final existingIndex = _presupuestos.indexWhere((p) => p.code == withFormula.code);
@@ -940,6 +893,59 @@ class PresupuestoProvider extends ChangeNotifier {
     await _persistAll();
     notifyListeners();
     return count;
+  }
+
+  /// Recalcula todos los presupuestos guardados, corrige subpresupuestos activos,
+  /// depura recursos maestros duplicados y compacta el almacenamiento local.
+  Future<Map<String, int>> optimizarYSincronizarBase() async {
+    int totalPartidas = 0;
+    final recalcList = <Presupuesto>[];
+
+    for (final raw in _presupuestos) {
+      var p = raw.processAll();
+      if (p.usarGGDesagregado) {
+        p = _applySyncedGGPie(p);
+      }
+      p = _autoGenerateFormulaPolinomica(p);
+      final validSubId = p.subpresupuestos.any((s) => s.id == p.activeSubpresupuestoId)
+          ? p.activeSubpresupuestoId
+          : (p.subpresupuestos.isNotEmpty ? p.subpresupuestos.first.id : '');
+      if (validSubId != p.activeSubpresupuestoId) {
+        p = p.copyWith(activeSubpresupuestoId: validSubId);
+      }
+      for (final sub in p.subpresupuestos) {
+        totalPartidas += sub.partidas.where((item) => !item.isTitle).length;
+      }
+      recalcList.add(p);
+    }
+    _presupuestos = recalcList;
+
+    // Depurar recursos maestros duplicados conservando el más reciente
+    final uniqueByKey = <String, Resource>{};
+    for (final res in _masterResources) {
+      final key = '${res.type.name}_${res.description.trim().toUpperCase()}';
+      uniqueByKey[key] = res;
+    }
+    final deduplicatedResources = uniqueByKey.values.toList();
+    final removedDupes = _masterResources.length - deduplicatedResources.length;
+    _masterResources = deduplicatedResources;
+
+    if (_activePresupuesto != null) {
+      final activeIdx = _presupuestos.indexWhere((p) => p.id == _activePresupuesto!.id);
+      _activePresupuesto = activeIdx != -1
+          ? _presupuestos[activeIdx]
+          : (_presupuestos.isNotEmpty ? _presupuestos.first : null);
+    }
+
+    await _persistAll();
+    notifyListeners();
+
+    return {
+      'presupuestos': _presupuestos.length,
+      'partidas': totalPartidas,
+      'recursos': _masterResources.length,
+      'duplicadosEliminados': removedDupes,
+    };
   }
 
   // --- HELPERS PRIVADOS ---

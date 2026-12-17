@@ -16,7 +16,23 @@ class _FormulaGroupingScreenState extends State<FormulaGroupingScreen>
   late TabController _tabController;
   final Map<int, int> _asignaciones = {};
   final Map<int, String> _simbolos = {};
+  final Map<int, TextEditingController> _symbolControllers = {};
   bool _initialized = false;
+
+  TextEditingController _controllerForMonomio(int monomioNumber, String initialSymbol) {
+    final existing = _symbolControllers[monomioNumber];
+    if (existing != null) return existing;
+    final ctrl = TextEditingController(text: initialSymbol);
+    _symbolControllers[monomioNumber] = ctrl;
+    return ctrl;
+  }
+
+  void _clearSymbolControllers() {
+    for (final ctrl in _symbolControllers.values) {
+      ctrl.dispose();
+    }
+    _symbolControllers.clear();
+  }
 
   @override
   void initState() {
@@ -49,6 +65,7 @@ class _FormulaGroupingScreenState extends State<FormulaGroupingScreen>
 
   @override
   void dispose() {
+    _clearSymbolControllers();
     _tabController.dispose();
     super.dispose();
   }
@@ -98,6 +115,8 @@ class _FormulaGroupingScreenState extends State<FormulaGroupingScreen>
             onPressed: () {
               setState(() {
                 _asignaciones.clear();
+                _simbolos.clear();
+                _clearSymbolControllers();
                 _asignaciones.addAll(FormulaService.sugerirAgrupamiento(p));
               });
               ScaffoldMessenger.of(context).showSnackBar(
@@ -413,8 +432,7 @@ class _FormulaGroupingScreenState extends State<FormulaGroupingScreen>
                               width: 60,
                               height: 32,
                               child: TextField(
-                                controller: TextEditingController(text: m.symbol)
-                                  ..selection = TextSelection.collapsed(offset: m.symbol.length),
+                                controller: _controllerForMonomio(m.monomioNumber, m.symbol),
                                 decoration: const InputDecoration(
                                   contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   border: OutlineInputBorder(),
@@ -425,7 +443,9 @@ class _FormulaGroupingScreenState extends State<FormulaGroupingScreen>
                                   fontWeight: FontWeight.bold,
                                 ),
                                 onChanged: (val) {
-                                  _simbolos[m.monomioNumber] = val.trim();
+                                  setState(() {
+                                    _simbolos[m.monomioNumber] = val.trim();
+                                  });
                                 },
                               ),
                             ),
@@ -522,7 +542,7 @@ class _FormulaGroupingScreenState extends State<FormulaGroupingScreen>
   }
 
   void _guardarFormula(PresupuestoProvider provider, FormulaPolinomica formula) {
-    provider.updateFormulaPolinomica(formula);
+    provider.updateFormulaPolinomica(formula, manual: true);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('✅ Fórmula Polinómica guardada y actualizada en el presupuesto'),

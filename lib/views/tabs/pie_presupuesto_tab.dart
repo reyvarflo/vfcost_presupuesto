@@ -25,11 +25,20 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
   late double _igv;
   late bool _aplicarIGV;
   int _touchedIndex = -1;
+  String? _syncedBudgetId;
+  PiePresupuesto? _syncedPie;
 
   @override
   void initState() {
     super.initState();
-    final pie = context.read<PresupuestoProvider>().activePresupuesto?.piePresupuesto ?? const PiePresupuesto();
+    final active = context.read<PresupuestoProvider>().activePresupuesto;
+    final pie = active?.piePresupuesto ?? const PiePresupuesto();
+    _syncFromPie(active?.id, pie);
+  }
+
+  void _syncFromPie(String? budgetId, PiePresupuesto pie) {
+    _syncedBudgetId = budgetId;
+    _syncedPie = pie;
     _ggFijos = pie.porcentajeGGFijos;
     _ggVariables = pie.porcentajeGGVariables;
     _utilidad = pie.porcentajeUtilidad;
@@ -45,6 +54,7 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
       porcentajeIGV: _igv,
       aplicarIGV: _aplicarIGV,
     );
+    _syncedPie = updated;
     context.read<PresupuestoProvider>().updatePiePresupuesto(updated);
   }
 
@@ -55,6 +65,17 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
 
     if (presupuesto == null) {
       return const Center(child: Text('No hay presupuesto seleccionado'));
+    }
+
+    final livePie = presupuesto.piePresupuesto;
+    if (_syncedBudgetId != presupuesto.id ||
+        _syncedPie == null ||
+        _syncedPie!.porcentajeGGFijos != livePie.porcentajeGGFijos ||
+        _syncedPie!.porcentajeGGVariables != livePie.porcentajeGGVariables ||
+        _syncedPie!.porcentajeUtilidad != livePie.porcentajeUtilidad ||
+        _syncedPie!.porcentajeIGV != livePie.porcentajeIGV ||
+        _syncedPie!.aplicarIGV != livePie.aplicarIGV) {
+      _syncFromPie(presupuesto.id, livePie);
     }
 
     final currency = presupuesto.currencySymbol;
@@ -341,6 +362,13 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
                     'Configurar Parámetros del Pie',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                   ),
+                  if (presupuesto.usarGGDesagregado) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'GG vinculados al cálculo analítico desagregado (desactive la vinculación en Ver / Editar GG para ajustar manualmente).',
+                      style: TextStyle(fontSize: 10.5, color: Colors.blue.shade800, fontStyle: FontStyle.italic),
+                    ),
+                  ],
                   const SizedBox(height: 8),
 
                   // Gastos Generales Fijos Slider
@@ -349,6 +377,7 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
                     value: _ggFijos,
                     min: 0.0,
                     max: 20.0,
+                    enabled: !presupuesto.usarGGDesagregado,
                     onChanged: (val) {
                       setState(() => _ggFijos = val);
                       _saveChanges();
@@ -361,6 +390,7 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
                     value: _ggVariables,
                     min: 0.0,
                     max: 25.0,
+                    enabled: !presupuesto.usarGGDesagregado,
                     onChanged: (val) {
                       setState(() => _ggVariables = val);
                       _saveChanges();
@@ -434,8 +464,12 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
     required double value,
     required double min,
     required double max,
+    bool enabled = true,
     required ValueChanged<double> onChanged,
   }) {
+    final effectiveMax = value > max ? ((value / 5).ceil() * 5.0).clamp(max, 200.0) : max;
+    final clampedValue = value.clamp(min, effectiveMax);
+    final divs = ((effectiveMax - min) * 2).round();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -443,16 +477,16 @@ class _PiePresupuestoTabState extends State<PiePresupuestoTab> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(label, style: const TextStyle(fontSize: 12)),
-            Text('${value.toStringAsFixed(1)} %', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            Text('${value.toStringAsFixed(2)} %', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           ],
         ),
         Slider(
-          value: value,
+          value: clampedValue,
           min: min,
-          max: max,
-          divisions: ((max - min) * 2).toInt(),
-          label: '${value.toStringAsFixed(1)}%',
-          onChanged: onChanged,
+          max: effectiveMax,
+          divisions: divs > 0 ? divs : 1,
+          label: '${value.toStringAsFixed(2)}%',
+          onChanged: enabled ? onChanged : null,
         ),
       ],
     );

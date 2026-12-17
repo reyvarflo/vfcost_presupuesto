@@ -6,6 +6,7 @@ import '../models/partida.dart';
 import '../models/presupuesto.dart';
 import '../models/resource.dart';
 import '../models/subpresupuesto.dart';
+import 'import_helpers.dart';
 
 class DelphinSqliteDirectService {
   static const _uuid = Uuid();
@@ -147,17 +148,15 @@ class DelphinSqliteDirectService {
             ''', [sId]);
 
             for (final r in recursosRows) {
-              apuItems.add(ApuItem(
+              apuItems.add(ImportHelpers.crearApuItem(
                 id: _uuid.v4(),
-                resourceId: _uuid.v4(),
-                resourceCode: '0101',
-                resourceDescription: (r['descripcion_composicion'] as String?) ?? 'Insumo',
-                type: rType,
-                unit: (r['und'] as String?) ?? 'und',
+                tipo: rType,
+                codigo: '0101',
+                descripcion: (r['descripcion_composicion'] as String?) ?? 'Insumo',
+                unidad: (r['und'] as String?) ?? 'und',
                 cuadrilla: (r['personal_base'] as num?)?.toDouble() ?? 0.0,
                 cantidad: (r['cantidad_composicion'] as num?)?.toDouble() ?? 1.0,
-                precioUnitario: (r['costo_composicion'] as num?)?.toDouble() ?? 0.0,
-                unifiedIndex: 39,
+                precio: (r['costo_composicion'] as num?)?.toDouble() ?? 0.0,
               ));
             }
           }

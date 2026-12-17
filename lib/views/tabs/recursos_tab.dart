@@ -45,6 +45,8 @@ class _RecursosTabState extends State<RecursosTab> {
     final currentMarca = item['marca'] as String;
     final currentIu = item['iu'] as int;
 
+    final isPercentageOfMO = item['esPorcentajeMO'] as bool? ?? false;
+
     final priceCtrl = TextEditingController(text: currentPrice.toStringAsFixed(2));
     final provCtrl = TextEditingController(text: currentProveedor);
     final marcaCtrl = TextEditingController(text: currentMarca);
@@ -80,10 +82,13 @@ class _RecursosTabState extends State<RecursosTab> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: priceCtrl,
+                  enabled: !isPercentageOfMO,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  autofocus: true,
+                  autofocus: !isPercentageOfMO,
                   decoration: InputDecoration(
-                    labelText: 'Precio Unitario ($currency / $unit)',
+                    labelText: isPercentageOfMO
+                        ? 'Precio Unitario (Calculado como % de Mano de Obra)'
+                        : 'Precio Unitario ($currency / $unit)',
                     border: const OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -199,20 +204,33 @@ class _RecursosTabState extends State<RecursosTab> {
 
     for (final sub in targetSubs) {
       for (final partida in sub.partidas) {
-        if (partida.isTitle || partida.metrado <= 0) continue;
+        final double m = partida.metradoEfectivo;
+        if (partida.isTitle || m <= 0) continue;
+        final double subMO = partida.subtotalMO;
         for (final apu in partida.apuItems) {
-          if (apu.isPercentageOfMO) continue;
           final key = '${apu.type.name}_${apu.resourceDescription.trim().toUpperCase()}';
-          final totalCant = apu.cantidad * partida.metrado;
-          final totalCost = totalCant * apu.precioUnitario;
+          final double totalCant = apu.isPercentageOfMO ? 0.0 : apu.cantidadConDesperdicio * m;
+          final double totalCost = apu.calculateParcial(subtotalMO: subMO) * m;
+
+          final upperDesc = apu.resourceDescription.trim().toUpperCase();
+          final basePrice = catalogPriceByDesc[upperDesc];
+          final hasDiff = !apu.isPercentageOfMO &&
+              basePrice != null &&
+              (basePrice - apu.precioUnitario).abs() > 0.005;
 
           if (resourceMap.containsKey(key)) {
-            resourceMap[key]!['cantidad'] = (resourceMap[key]!['cantidad'] as double) + totalCant;
-            resourceMap[key]!['costoTotal'] = (resourceMap[key]!['costoTotal'] as double) + totalCost;
+            final existing = resourceMap[key]!;
+            final newCant = (existing['cantidad'] as double) + totalCant;
+            final newCost = (existing['costoTotal'] as double) + totalCost;
+            existing['cantidad'] = newCant;
+            existing['costoTotal'] = newCost;
+            existing['precio'] = newCant > 0 ? newCost / newCant : apu.precioUnitario;
+            if (hasDiff && !(existing['hasDiff'] as bool)) {
+              existing['hasDiff'] = true;
+              diffCount++;
+              firstDiffResourceName ??= apu.resourceDescription;
+            }
           } else {
-            final upperDesc = apu.resourceDescription.trim().toUpperCase();
-            final basePrice = catalogPriceByDesc[upperDesc];
-            final hasDiff = basePrice != null && (basePrice - apu.precioUnitario).abs() > 0.005;
             if (hasDiff) {
               diffCount++;
               firstDiffResourceName ??= apu.resourceDescription;
@@ -226,8 +244,9 @@ class _RecursosTabState extends State<RecursosTab> {
               'marca': apu.marca,
               'und': apu.unit,
               'iu': apu.unifiedIndex > 0 ? apu.unifiedIndex : _defaultIuForType(apu.type),
+              'esPorcentajeMO': apu.isPercentageOfMO,
               'cantidad': totalCant,
-              'precio': apu.precioUnitario,
+              'precio': totalCant > 0 ? totalCost / totalCant : apu.precioUnitario,
               'costoTotal': totalCost,
               'hasDiff': hasDiff,
               'basePrice': basePrice,
@@ -701,6 +720,7 @@ class _RecursosTabState extends State<RecursosTab> {
             final precio = item['precio'] as double;
             final total = item['costoTotal'] as double;
             final hasDiff = item['hasDiff'] as bool? ?? false;
+            final isPctMO = item['esPorcentajeMO'] as bool? ?? false;
 
             return InkWell(
               onTap: () => _openEditGlobalInsumoDialog(context, item, currency),
@@ -768,7 +788,7 @@ class _RecursosTabState extends State<RecursosTab> {
                         text: TextSpan(
                           style: const TextStyle(fontSize: 10.5, color: Color(0xFF0F172A)),
                           children: [
-                            TextSpan(text: '${_qtyFormat.format(cant)} '),
+                            TextSpan(text: isPctMO ? '%MO ' : '${_qtyFormat.format(cant)} '),
                             TextSpan(
                               text: und,
                               style: const TextStyle(
@@ -802,7 +822,7 @@ class _RecursosTabState extends State<RecursosTab> {
                     SizedBox(
                       width: 62,
                       child: Text(
-                        _currencyFormat.format(precio),
+                        isPctMO ? '-' : _currencyFormat.format(precio),
                         textAlign: TextAlign.right,
                         style: const TextStyle(fontSize: 10.5, color: Color(0xFF1E293B)),
                       ),

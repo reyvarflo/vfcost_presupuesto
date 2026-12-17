@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../models/partida.dart';
 import '../../models/valorizacion.dart';
 import '../../providers/presupuesto_provider.dart';
+import '../../services/formula_service.dart';
 import '../../services/valorizacion_service.dart';
 
 class ValorizacionesTab extends StatefulWidget {
@@ -57,7 +58,7 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
                   periodo: nameCtrl.text.trim().toUpperCase(),
                   fechaCorte: DateTime.now(),
                   avances: {},
-                  indicesActuales: Map<int, double>.from(p.indicesBase),
+                  indicesActuales: const {},
                 );
                 provider.addValorizacion(newVal);
                 setState(() => _selectedValId = newVal.id);
@@ -71,7 +72,7 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
     );
   }
 
-  void _openAvanceDialog(BuildContext context, Partida partida, double avanceActual, double contratado, double anterior) {
+  void _openAvanceDialog(BuildContext context, Valorizacion valorizacion, Partida partida, double avanceActual, double contratado, double anterior) {
     final provider = context.read<PresupuestoProvider>();
     final ctrl = TextEditingController(text: avanceActual > 0 ? avanceActual.toString() : '');
     final saldo = contratado - anterior;
@@ -125,8 +126,12 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
             onPressed: () {
               final val = double.tryParse(ctrl.text) ?? 0.0;
               final p = provider.activePresupuesto;
-              if (p != null && _selectedValId != null) {
-                final currentVal = p.valorizaciones.firstWhere((v) => v.id == _selectedValId);
+              if (p != null) {
+                // Siempre la versión vigente de la valorización mostrada en pantalla
+                final currentVal = p.valorizaciones.firstWhere(
+                  (v) => v.id == valorizacion.id,
+                  orElse: () => valorizacion,
+                );
                 final updatedAvances = Map<String, double>.from(currentVal.avances);
                 updatedAvances[partida.id] = val;
                 provider.updateValorizacion(currentVal.copyWith(avances: updatedAvances));
@@ -145,26 +150,27 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
     final p = provider.activePresupuesto;
     if (p == null) return;
 
-    // Obtener los IU que intervienen en la fórmula polinómica
-    final iuSet = <int>{};
-    for (final m in p.formulaPolinomica.monomios) {
-      for (final sm in m.submonomios) {
-        iuSet.add(sm.unifiedIndex);
-      }
+    // IU que intervienen en la fórmula polinómica
+    final iuList = FormulaService.indicesDeFormula(p.formulaPolinomica);
+    if (iuList.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Primero genere la fórmula polinómica del presupuesto.')),
+      );
+      return;
     }
-    final iuList = iuSet.toList()..sort();
 
-    final controllers = <int, TextEditingController>{};
-    for (final iu in iuList) {
-      final baseVal = p.indicesBase[iu] ?? 100.0;
-      final currentIr = val.indicesActuales[iu] ?? baseVal;
-      controllers[iu] = TextEditingController(text: currentIr.toString());
-    }
+    String fmt(double? v) => v == null ? '' : v.toString();
+    final ioCtrls = <int, TextEditingController>{
+      for (final iu in iuList) iu: TextEditingController(text: fmt(p.indicesBase[iu])),
+    };
+    final irCtrls = <int, TextEditingController>{
+      for (final iu in iuList) iu: TextEditingController(text: fmt(val.indicesActuales[iu])),
+    };
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Índices Unificados del Periodo (Ir)'),
+        title: const Text('Índices Unificados (INEI)'),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
@@ -172,29 +178,40 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'Ingrese los índices de precios (INEI) vigentes al mes de valorización para calcular el coeficiente de reajuste K.',
+                  'Io: índice del mes del presupuesto base (se guarda para todo el proyecto).\n'
+                  'Ir: índice del mes de esta valorización.\n'
+                  'Sin Io e Ir de un índice, su monomio no se reajusta (Ir/Io = 1).',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey),
                 ),
                 const SizedBox(height: 12),
                 ...iuList.map((iu) {
-                  final base = p.indicesBase[iu] ?? 100.0;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 80,
-                          child: Text(
-                            'IU $iu (Io=$base):',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
+                          width: 56,
+                          child: Text('IU ${iu.toString().padLeft(2, '0')}',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                         ),
                         Expanded(
                           child: TextField(
-                            controller: controllers[iu],
+                            controller: ioCtrls[iu],
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
                             decoration: const InputDecoration(
-                              labelText: 'Ir',
+                              labelText: 'Io (base)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: irCtrls[iu],
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Ir (periodo)',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
@@ -211,14 +228,36 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
           FilledButton(
-            onPressed: () {
-              final newIr = Map<int, double>.from(val.indicesActuales);
-              controllers.forEach((iu, ctrl) {
-                final v = double.tryParse(ctrl.text);
-                if (v != null) newIr[iu] = v;
+            onPressed: () async {
+              double? parse(String t) {
+                final v = double.tryParse(t.trim().replaceAll(',', '.'));
+                return (v != null && v > 0) ? v : null;
+              }
+
+              final newIo = Map<int, double>.from(p.indicesBase);
+              ioCtrls.forEach((iu, c) {
+                final v = parse(c.text);
+                if (v != null) {
+                  newIo[iu] = v;
+                } else {
+                  newIo.remove(iu);
+                }
               });
-              provider.updateValorizacion(val.copyWith(indicesActuales: newIr));
+              final newIr = Map<int, double>.from(val.indicesActuales);
+              irCtrls.forEach((iu, c) {
+                final v = parse(c.text);
+                if (v != null) {
+                  newIr[iu] = v;
+                } else {
+                  newIr.remove(iu);
+                }
+              });
               Navigator.pop(ctx);
+              await provider.setIndicesBase(newIo);
+              final actual = provider.activePresupuesto?.valorizaciones
+                      .firstWhere((v) => v.id == val.id, orElse: () => val) ??
+                  val;
+              await provider.updateValorizacion(actual.copyWith(indicesActuales: newIr));
             },
             child: const Text('Calcular K'),
           ),
@@ -274,6 +313,11 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
     );
 
     final resumen = ValorizacionService.calcular(p, activeVal);
+    final faltantes = FormulaService.indicesFaltantes(
+      p.formulaPolinomica,
+      p.indicesBase,
+      activeVal.indicesActuales,
+    );
 
     return Column(
       children: [
@@ -345,7 +389,16 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     ),
                     icon: const Icon(Icons.calculate, size: 16),
-                    label: Text('K = ${resumen.k.toStringAsFixed(4)} (Ir)', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                    label: Text(
+                      faltantes.isEmpty
+                          ? 'K = ${resumen.k.toStringAsFixed(3)}'
+                          : 'K = ${resumen.k.toStringAsFixed(3)} (faltan ${faltantes.length} índices)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: faltantes.isEmpty ? null : Colors.orange.shade900,
+                      ),
+                    ),
                     onPressed: () => _openIndicesIrDialog(context, activeVal),
                   ),
                 ],
@@ -392,6 +445,7 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
                   borderRadius: BorderRadius.circular(8),
                   onTap: () => _openAvanceDialog(
                     context,
+                    activeVal,
                     partida,
                     line.actual,
                     line.contratado,
@@ -434,6 +488,7 @@ class _ValorizacionesTabState extends State<ValorizacionesTab> {
                               tooltip: 'Ingresar metrado ejecutado',
                               onPressed: () => _openAvanceDialog(
                                 context,
+                                activeVal,
                                 partida,
                                 line.actual,
                                 line.contratado,

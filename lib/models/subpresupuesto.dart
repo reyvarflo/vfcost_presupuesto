@@ -1,3 +1,4 @@
+import '../utils/redondeo.dart';
 import 'partida.dart';
 
 class Subpresupuesto {
@@ -45,16 +46,16 @@ class Subpresupuesto {
             titleSum += next.costoParcial;
           }
         }
-        finalList.add(current.copyWith(costoParcial: titleSum));
+        finalList.add(current.copyWith(costoParcial: Redondeo.monto(titleSum)));
       } else {
         finalList.add(current);
       }
     }
 
     // Paso 3: Calcular Costo Directo Total (suma de todas las partidas hoja)
-    final totalCD = finalList
+    final totalCD = Redondeo.monto(finalList
         .where((p) => !p.isTitle)
-        .fold(0.0, (sum, p) => sum + p.costoParcial);
+        .fold(0.0, (sum, p) => sum + p.costoParcial));
 
     return copyWith(
       partidas: finalList,

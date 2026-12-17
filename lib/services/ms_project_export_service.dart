@@ -1,4 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -54,8 +58,8 @@ class MsProjectExportService {
 
           // Cálculo de duración en días laborales (Metrado / Rendimiento)
           int duracionDias = 1;
-          if (!isTitle && partida.rendimiento > 0 && partida.metrado > 0) {
-            duracionDias = (partida.metrado / partida.rendimiento).ceil();
+          if (!isTitle && partida.rendimiento > 0 && partida.metradoEfectivo > 0) {
+            duracionDias = (partida.metradoEfectivo / partida.rendimiento).ceil();
             if (duracionDias < 1) duracionDias = 1;
           }
 
@@ -89,21 +93,53 @@ class MsProjectExportService {
     final xmlDocument = builder.buildDocument();
     final xmlString = xmlDocument.toXmlString(pretty: true, indent: '  ');
 
+    final sanitizedName = p.name.replaceAll(RegExp(r'[^\w\s-]'), '_').trim();
+    if (kIsWeb) {
+      if (share) {
+        final bytes = Uint8List.fromList(utf8.encode(xmlString));
+        await FilePicker.saveFile(
+          dialogTitle: 'Guardar Cronograma MS Project (.xml)',
+          fileName: '${sanitizedName}_MSProject.xml',
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['xml'],
+        );
+      }
+      return null;
+    }
+
     Directory tempDir;
     try {
       tempDir = await getTemporaryDirectory();
     } catch (_) {
       tempDir = Directory.systemTemp;
     }
-    final sanitizedName = p.name.replaceAll(RegExp(r'[^\w\s-]'), '_').trim();
     final file = File('${tempDir.path}/${sanitizedName}_MSProject.xml');
     await file.writeAsString(xmlString);
 
     if (share) {
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/xml')],
-        subject: 'Cronograma MS Project XML - ${p.name}',
-      );
+      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+        final bytes = Uint8List.fromList(utf8.encode(xmlString));
+        final uri = await FilePicker.saveFile(
+          dialogTitle: 'Guardar Cronograma MS Project (.xml)',
+          fileName: '${sanitizedName}_MSProject.xml',
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['xml'],
+        );
+        if (uri != null) {
+          try {
+            final saved = File.fromUri(uri);
+            await saved.writeAsBytes(bytes, flush: true);
+            return saved;
+          } catch (_) {}
+        }
+      } else {
+        await Share.shareXFiles(
+          [XFile(file.path, mimeType: 'application/xml')],
+          subject: 'Cronograma MS Project XML - ${p.name}',
+        );
+      }
     }
 
     return file;

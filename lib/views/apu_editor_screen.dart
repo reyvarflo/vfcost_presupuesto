@@ -63,10 +63,13 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
     super.dispose();
   }
 
-  void _onRendimientoChanged(String val, double jornada) {
+  void _onRendimientoChanged(String val, double jornada, bool porRendimiento) {
     final rdto = double.tryParse(val.replaceAll(',', '.')) ?? 0.0;
     if (rdto > 0) {
-      final updated = _localPartida.copyWith(rendimiento: rdto).recalculateWithJornada(jornada);
+      final baseUpdated = _localPartida.copyWith(rendimiento: rdto);
+      final updated = porRendimiento
+          ? baseUpdated.recalculateWithJornada(jornada)
+          : baseUpdated;
       setState(() {
         _localPartida = updated;
       });
@@ -212,7 +215,18 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
         .firstWhere((p) => p.id == _localPartida.id, orElse: () => _localPartida);
     if (currentFromProvider != null) {
       _localPartida = currentFromProvider;
+      if (_localPartida.metradoLines.isNotEmpty) {
+        final hojaStr = _localPartida.metradoEfectivo.toStringAsFixed(2);
+        if (_metradoController.text != hojaStr) {
+          _metradoController.text = hojaStr;
+        }
+      }
     }
+
+    final bool porRendimiento =
+        (presupuesto?.metodoCalculoAcu ?? 'Por Rendimiento de Cuadrilla') == 'Por Rendimiento de Cuadrilla';
+    final String hechoPor =
+        (presupuesto?.hechoPor.isNotEmpty ?? false) ? presupuesto!.hechoPor : 'Administrador';
 
     // Factor de Pie de Presupuesto si el botón "ACU (Inc. Pie Presupuesto)" está activo
     double factorPie = 1.0;
@@ -252,7 +266,16 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
             child: IndexedStack(
               index: _activeBottomTab,
               children: [
-                _buildTabAnalisisCU(context, jornada, currency, factorPie, sub?.name ?? 'ESTRUCTURA', presupuesto?.date),
+                _buildTabAnalisisCU(
+                  context,
+                  jornada,
+                  currency,
+                  factorPie,
+                  sub?.name ?? 'ESTRUCTURA',
+                  presupuesto?.date,
+                  porRendimiento: porRendimiento,
+                  hechoPor: hechoPor,
+                ),
                 _buildTabEspecificacionesTecnicas(context, sub?.name ?? 'ESTRUCTURA'),
                 _buildTabMetradoClasico(context, sub?.name ?? 'ESTRUCTURA', isAceroMode: false),
                 _buildTabMetradoClasico(context, sub?.name ?? 'ESTRUCTURA', isAceroMode: true),
@@ -362,8 +385,10 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
     String currency,
     double factorPie,
     String subName,
-    DateTime? projDate,
-  ) {
+    DateTime? projDate, {
+    required bool porRendimiento,
+    required String hechoPor,
+  }) {
     final moItems = _localPartida.apuItems.where((i) => i.type == ResourceType.manoDeObra).toList();
     final matItems = _localPartida.apuItems.where((i) => i.type == ResourceType.material).toList();
     final eqItems = _localPartida.apuItems.where((i) => i.type == ResourceType.equipo).toList();
@@ -455,13 +480,32 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.spaceBetween,
             children: [
-              const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.check_box, size: 16, color: Color(0xFF1E3A8A)),
-                  SizedBox(width: 4),
-                  Text('Por Rendimiento', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                ],
+              InkWell(
+                onTap: () {
+                  final provider = context.read<PresupuestoProvider>();
+                  final active = provider.activePresupuesto;
+                  if (active == null) return;
+                  final nextModo = porRendimiento
+                      ? 'Por Asignación de Recursos'
+                      : 'Por Rendimiento de Cuadrilla';
+                  provider.updatePresupuestoMetadata(active.copyWith(metodoCalculoAcu: nextModo));
+                },
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        porRendimiento ? Icons.check_box : Icons.check_box_outline_blank,
+                        size: 16,
+                        color: const Color(0xFF1E3A8A),
+                      ),
+                      const SizedBox(width: 4),
+                      const Text('Por Rendimiento', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -481,7 +525,7 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(3)),
                       ),
-                      onChanged: (v) => _onRendimientoChanged(v, jornada),
+                      onChanged: (v) => _onRendimientoChanged(v, jornada, porRendimiento),
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -497,7 +541,34 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
                       style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF0284C7)),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
+                  const Text('Metrado: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                  SizedBox(
+                    width: 74,
+                    height: 26,
+                    child: Tooltip(
+                      message: _localPartida.metradoLines.isNotEmpty
+                          ? 'Calculado desde Hoja de Metrados (${_localPartida.metradoLines.length} filas)'
+                          : 'Editar metrado directo de partida',
+                      child: TextField(
+                        controller: _metradoController,
+                        enabled: _localPartida.metradoLines.isEmpty,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: _localPartida.metradoLines.isNotEmpty
+                              ? const Color(0xFFE2E8F0)
+                              : Colors.white,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(3)),
+                        ),
+                        onChanged: _onMetradoChanged,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   const Text('Jornada: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
@@ -635,7 +706,7 @@ class _ApuEditorScreenState extends State<ApuEditorScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Fecha: $dateStr     Hecho por: Administrador',
+                    'Fecha: $dateStr     Hecho por: $hechoPor',
                     style: const TextStyle(fontSize: 10, color: Color(0xFF475569)),
                   ),
                   InkWell(

@@ -1011,7 +1011,7 @@ class PdfExportService {
               pw.Padding(
                 padding: const pw.EdgeInsets.symmetric(vertical: 2.5, horizontal: 3),
                 child: pw.Text(
-                  isTitle ? '' : NumberFormatUtils.formatNumber(partida.metrado),
+                  isTitle ? '' : NumberFormatUtils.formatNumber(partida.metradoEfectivo),
                   style: const pw.TextStyle(fontSize: 7),
                   textAlign: pw.TextAlign.right,
                 ),

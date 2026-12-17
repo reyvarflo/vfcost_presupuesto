@@ -6,14 +6,12 @@ import '../models/presupuesto.dart';
 import '../providers/presupuesto_provider.dart';
 import '../services/storage_service.dart';
 import '../theme/varflo_theme.dart';
-import '../utils/number_format_utils.dart';
 import '../widgets/presupuesto_summary_card.dart';
 import 'cloud_drive_screen.dart';
 import 'delphin_import_dialog.dart';
 import 'delphin_options_grid_dialog.dart';
 import 'presupuesto_detail_screen.dart';
 import 'project_form_dialog.dart';
-import 'resource_catalog_screen.dart';
 import 's2k_import_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -57,18 +55,30 @@ class _HomeScreenState extends State<HomeScreen> {
           updatedAt: DateTime.now(),
         ),
         onSave: (newProj) async {
+          final navigator = Navigator.of(context);
           await provider.createPresupuesto(
             code: newProj.code,
             name: newProj.name,
             client: newProj.client,
             location: newProj.location,
+            date: newProj.date,
             currencySymbol: newProj.currencySymbol,
             currencyName: newProj.currencyName,
+            tipoCambio: newProj.tipoCambio,
             jornada: newProj.jornada,
             plazoDias: newProj.plazoDias,
+            tipoObra: newProj.tipoObra,
+            naturaleza: newProj.naturaleza,
+            departamento: newProj.departamento,
+            provincia: newProj.provincia,
+            distrito: newProj.distrito,
+            localidad: newProj.localidad,
+            modalidadEjecucion: newProj.modalidadEjecucion,
+            metodoCalculoAcu: newProj.metodoCalculoAcu,
+            hechoPor: newProj.hechoPor,
           );
           if (mounted && provider.activePresupuesto != null) {
-            Navigator.of(context).push(
+            navigator.push(
               MaterialPageRoute(
                 builder: (_) => PresupuestoDetailScreen(presupuesto: provider.activePresupuesto!),
               ),
@@ -110,10 +120,11 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () async {
               final jsonStr = controller.text.trim();
               if (jsonStr.isNotEmpty) {
+                final messenger = ScaffoldMessenger.of(context);
                 final success = await context.read<PresupuestoProvider>().importPresupuestoFromJson(jsonStr);
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     SnackBar(
                       content: Text(success ? '¡Proyecto importado con éxito!' : 'Error: formato JSON inválido'),
                       backgroundColor: success ? Colors.green : Colors.red,
@@ -150,14 +161,21 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _optimizarBase(BuildContext context) {
+  Future<void> _optimizarBase(BuildContext context) async {
+    final provider = context.read<PresupuestoProvider>();
+    final stats = await provider.optimizarYSincronizarBase();
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Row(
           children: [
-            Icon(Icons.cleaning_services_outlined, color: Colors.white),
-            SizedBox(width: 8),
-            Text('Base de datos optimizada: índices compactados y temporales limpios.'),
+            const Icon(Icons.cleaning_services_outlined, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Base optimizada: ${stats['presupuestos']} proyectos, ${stats['partidas']} partidas recalculadas y ${stats['recursos']} recursos consolidados.',
+              ),
+            ),
           ],
         ),
         backgroundColor: Colors.teal,
@@ -181,19 +199,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void _resetToSample(BuildContext context) async {
     final sample = SampleProjects.getSamplePresupuesto();
     final provider = context.read<PresupuestoProvider>();
-    await provider.createPresupuesto(
-      code: sample.code,
-      name: sample.name,
-      client: sample.client,
-      location: sample.location,
-      currencySymbol: sample.currencySymbol,
-      currencyName: sample.currencyName,
-      jornada: sample.jornada,
-      plazoDias: sample.plazoDias,
-    );
+    await provider.importarPresupuestoExterno(sample);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Presupuesto de muestra S10 cargado exitosamente')),
+        const SnackBar(
+          content: Text('Presupuesto de muestra S10 completo cargado exitosamente'),
+          backgroundColor: Colors.green,
+        ),
       );
     }
   }
@@ -324,6 +336,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
+              const PopupMenuItem(
+                value: 'import_json',
+                child: Row(
+                  children: [
+                    Icon(Icons.code, size: 18, color: Colors.deepPurple),
+                    SizedBox(width: 8),
+                    Expanded(child: Text('Importar Presupuesto JSON', overflow: TextOverflow.ellipsis)),
+                  ],
+                ),
+              ),
               const PopupMenuDivider(),
               const PopupMenuItem(
                 value: 'backup',
@@ -365,6 +387,7 @@ class _HomeScreenState extends State<HomeScreen> {
               if (val == 'delphin_tiles') _openDelphinOptions(context);
               if (val == 'import_delphin') _openImportDelphinDialog(context);
               if (val == 'import_s2k') _openImportS2kDialog(context);
+              if (val == 'import_json') _openImportJsonDialog(context);
               if (val == 'backup') _copiaSeguridadCompleta(context);
               if (val == 'optimize') _optimizarBase(context);
               if (val == 'sample') _resetToSample(context);

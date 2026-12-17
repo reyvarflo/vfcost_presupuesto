@@ -83,9 +83,10 @@ class _S2kImportDialogState extends State<S2kImportDialog> {
             onPressed: () async {
               final newUrl = controller.text.trim();
               if (newUrl.isNotEmpty) {
+                final navigator = Navigator.of(ctx);
                 await S2kService.setServerUrl(newUrl);
-                Navigator.pop(ctx);
-                _loadServerUrlAndCheck();
+                if (ctx.mounted) navigator.pop();
+                if (mounted) _loadServerUrlAndCheck();
               }
             },
             child: const Text('Guardar'),
@@ -145,22 +146,21 @@ class _S2kImportDialogState extends State<S2kImportDialog> {
 
       // Registrar e importar el presupuesto en el provider local
       final provider = context.read<PresupuestoProvider>();
-      provider.presupuestos.add(presupuesto);
-      provider.selectPresupuesto(presupuesto.id);
-      await provider.procesarPresupuesto();
+      await provider.importarPresupuestoExterno(presupuesto);
+      final importedSaved = provider.activePresupuesto ?? presupuesto;
 
       if (mounted) {
         Navigator.pop(context); // cerrar diálogo
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('¡Presupuesto "${presupuesto.name}" importado con éxito desde S10!'),
+            content: Text('¡Presupuesto "${importedSaved.name}" importado con éxito desde S10!'),
             backgroundColor: Colors.green,
             duration: const Duration(seconds: 3),
           ),
         );
         Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => PresupuestoDetailScreen(presupuesto: presupuesto),
+            builder: (_) => PresupuestoDetailScreen(presupuesto: importedSaved),
           ),
         );
       }

@@ -1,3 +1,5 @@
+import '../utils/redondeo.dart';
+
 enum TipoGasto {
   fijo,
   variable;
@@ -28,7 +30,7 @@ class GastoGeneralItem {
     this.participacion = 100.0,
   });
 
-  double get parcial => cantidad * tiempo * precio * (participacion / 100.0);
+  double get parcial => Redondeo.monto(cantidad * tiempo * precio * (participacion / 100.0));
 
   Map<String, dynamic> toJson() => {
         'id': id,
