@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -118,12 +119,17 @@ class CloudDriveService {
     );
 
     if (uri != null) {
+      if (!kIsWeb && Platform.isWindows) {
+        try {
+          await File.fromUri(uri).writeAsBytes(bytes, flush: true);
+        } catch (_) {}
+      }
       await setLastSyncTime(now);
     }
     return uri;
   }
 
-  /// 2. GUARDADO DIRECTO EN LA CARPETA DESCARGAS (DOWNLOADS) DE ANDROID
+  /// 2. GUARDADO DIRECTO EN LA CARPETA DESCARGAS (DOWNLOADS) DE ANDROID O PC
   static Future<File?> saveBackupToDownloads({
     required List<Presupuesto> presupuestos,
     required String userEmail,
@@ -134,6 +140,18 @@ class CloudDriveService {
         '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
     final fileName = 'VFCOST_Backup_$dateStr.json';
 
+    if (kIsWeb) {
+      final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+      await FilePicker.saveFile(
+        dialogTitle: 'Guardar copia de seguridad JSON',
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: 'application/json',
+      );
+      await setLastSyncTime(now);
+      return null;
+    }
+
     try {
       Directory? targetDir;
       if (Platform.isAndroid) {
@@ -141,8 +159,10 @@ class CloudDriveService {
         if (await downloadDir.exists()) {
           targetDir = downloadDir;
         }
+        targetDir ??= await getExternalStorageDirectory();
+      } else if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+        targetDir = await getDownloadsDirectory();
       }
-      targetDir ??= await getExternalStorageDirectory();
       targetDir ??= await getApplicationDocumentsDirectory();
 
       final file = File('${targetDir.path}/$fileName');
@@ -207,6 +227,11 @@ class CloudDriveService {
     );
 
     if (uri != null) {
+      if (!kIsWeb && Platform.isWindows) {
+        try {
+          await File.fromUri(uri).writeAsBytes(bytes, flush: true);
+        } catch (_) {}
+      }
       await setLastSyncTime(DateTime.now());
     }
     return uri;
@@ -289,7 +314,7 @@ class CloudDriveService {
         type: FileType.any,
       );
 
-      if (files == null || files.isEmpty) {
+      if (files.isEmpty) {
         return const CloudImportResult(
           success: false,
           message: 'Operación cancelada por el usuario.',
@@ -299,7 +324,7 @@ class CloudDriveService {
       final pickedFile = files.first;
       final bytes = await pickedFile.xFile.readAsBytes();
 
-      if (bytes == null || bytes.isEmpty) {
+      if (bytes.isEmpty) {
         return const CloudImportResult(
           success: false,
           message: 'El archivo seleccionado está vacío o no se pudo leer.',

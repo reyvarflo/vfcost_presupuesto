@@ -40,6 +40,9 @@ class _ApuResourceDialogState extends State<ApuResourceDialog> {
   late TextEditingController _cuadrillaController;
   late TextEditingController _cantidadController;
   late TextEditingController _precioController;
+  late TextEditingController _desperdicioController;
+  late TextEditingController _proveedorController;
+  late TextEditingController _marcaController;
   late TextEditingController _percentageController;
   late bool _isPercentageOfMO;
   String _resourceId = '';
@@ -57,6 +60,9 @@ class _ApuResourceDialogState extends State<ApuResourceDialog> {
     _cuadrillaController = TextEditingController(text: item != null && item.cuadrilla > 0 ? item.cuadrilla.toString() : '1.0');
     _cantidadController = TextEditingController(text: item != null ? item.cantidad.toString() : '1.0');
     _precioController = TextEditingController(text: item != null ? item.precioUnitario.toString() : '0.0');
+    _desperdicioController = TextEditingController(text: item != null ? item.desperdicio.toString() : '0.0');
+    _proveedorController = TextEditingController(text: item?.proveedor ?? '');
+    _marcaController = TextEditingController(text: item?.marca ?? '');
     _isPercentageOfMO = item?.isPercentageOfMO ?? false;
     _percentageController = TextEditingController(text: item != null ? item.percentageValue.toString() : '5.0');
   }
@@ -70,12 +76,15 @@ class _ApuResourceDialogState extends State<ApuResourceDialog> {
     _cuadrillaController.dispose();
     _cantidadController.dispose();
     _precioController.dispose();
+    _desperdicioController.dispose();
+    _proveedorController.dispose();
+    _marcaController.dispose();
     _percentageController.dispose();
     super.dispose();
   }
 
   void _onCuadrillaChanged(String val) {
-    final cuadrilla = double.tryParse(val) ?? 0.0;
+    final cuadrilla = double.tryParse(val.replaceAll(',', '.')) ?? 0.0;
     if (widget.rendimiento > 0 && (_type == ResourceType.manoDeObra || _type == ResourceType.equipo)) {
       final cant = (cuadrilla * widget.jornada) / widget.rendimiento;
       _cantidadController.text = cant.toStringAsFixed(4);
@@ -96,7 +105,7 @@ class _ApuResourceDialogState extends State<ApuResourceDialog> {
       if (_isPercentageOfMO) {
         _percentageController.text = '5.0';
       } else if ((_type == ResourceType.manoDeObra || _type == ResourceType.equipo) && widget.rendimiento > 0) {
-        final c = double.tryParse(_cuadrillaController.text) ?? 1.0;
+        final c = double.tryParse(_cuadrillaController.text.replaceAll(',', '.')) ?? 1.0;
         _cantidadController.text = ((c * widget.jornada) / widget.rendimiento).toStringAsFixed(4);
       }
     });
@@ -104,21 +113,23 @@ class _ApuResourceDialogState extends State<ApuResourceDialog> {
 
   double _calculateCurrentParcial() {
     if (_isPercentageOfMO) {
-      final p = double.tryParse(_percentageController.text) ?? 0.0;
+      final p = double.tryParse(_percentageController.text.replaceAll(',', '.')) ?? 0.0;
       return widget.subtotalMO * (p / 100.0);
     }
-    final cant = double.tryParse(_cantidadController.text) ?? 0.0;
-    final price = double.tryParse(_precioController.text) ?? 0.0;
-    return cant * price;
+    final cant = double.tryParse(_cantidadController.text.replaceAll(',', '.')) ?? 0.0;
+    final price = double.tryParse(_precioController.text.replaceAll(',', '.')) ?? 0.0;
+    final desp = double.tryParse(_desperdicioController.text.replaceAll(',', '.')) ?? 0.0;
+    return cant * (1.0 + (desp / 100.0)) * price;
   }
 
   void _submit() {
     if (_formKey.currentState?.validate() ?? false) {
-      final cuadrilla = double.tryParse(_cuadrillaController.text) ?? 0.0;
-      final cantidad = double.tryParse(_cantidadController.text) ?? 0.0;
-      final precio = double.tryParse(_precioController.text) ?? 0.0;
-      final iu = int.tryParse(_iuController.text) ?? 0;
-      final percentVal = double.tryParse(_percentageController.text) ?? 0.0;
+      final cuadrilla = double.tryParse(_cuadrillaController.text.replaceAll(',', '.')) ?? 0.0;
+      final cantidad = double.tryParse(_cantidadController.text.replaceAll(',', '.')) ?? 0.0;
+      final precio = double.tryParse(_precioController.text.replaceAll(',', '.')) ?? 0.0;
+      final desperdicio = double.tryParse(_desperdicioController.text.replaceAll(',', '.')) ?? 0.0;
+      final iu = int.tryParse(_iuController.text.trim()) ?? 0;
+      final percentVal = double.tryParse(_percentageController.text.replaceAll(',', '.')) ?? 0.0;
 
       final item = ApuItem(
         id: widget.existingItem?.id ?? const Uuid().v4(),
@@ -133,6 +144,9 @@ class _ApuResourceDialogState extends State<ApuResourceDialog> {
         precioUnitario: _isPercentageOfMO ? 0.0 : precio,
         isPercentageOfMO: _isPercentageOfMO,
         percentageValue: percentVal,
+        desperdicio: _isPercentageOfMO ? 0.0 : desperdicio.clamp(0.0, 100.0),
+        proveedor: _proveedorController.text.trim(),
+        marca: _marcaController.text.trim(),
       );
 
       widget.onSave(item);
@@ -322,6 +336,34 @@ class _ApuResourceDialogState extends State<ApuResourceDialog> {
                           ),
                           onChanged: (_) => setState(() {}),
                           validator: (val) => val == null || val.isEmpty ? 'Obligatorio' : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _desperdicioController,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: '% Desperdicio',
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: _proveedorController,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Proveedor (Opcional)',
+                            border: OutlineInputBorder(),
+                          ),
                         ),
                       ),
                     ],

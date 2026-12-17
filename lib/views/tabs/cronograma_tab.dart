@@ -330,6 +330,18 @@ class _CronogramaTabState extends State<CronogramaTab> {
       if (!row.isTitle) {
         return p.porPartida[row.id] ?? 0.0;
       }
+      final idx = partidas.indexWhere((x) => x.id == row.id);
+      if (idx >= 0) {
+        double sum = 0.0;
+        for (var i = idx + 1; i < partidas.length; i++) {
+          final child = partidas[i];
+          if (child.level <= row.level) break;
+          if (!child.isTitle) {
+            sum += p.porPartida[child.id] ?? 0.0;
+          }
+        }
+        return sum;
+      }
       final prefix = '${row.itemNumber}.';
       double sum = 0.0;
       for (final child in partidas) {
@@ -989,6 +1001,18 @@ class _CronogramaTabState extends State<CronogramaTab> {
       }
 
       if (!row.isTitle) return montoPartida(row);
+      final idx = partidas.indexWhere((x) => x.id == row.id);
+      if (idx >= 0) {
+        double sum = 0.0;
+        for (var i = idx + 1; i < partidas.length; i++) {
+          final child = partidas[i];
+          if (child.level <= row.level) break;
+          if (!child.isTitle) {
+            sum += montoPartida(child);
+          }
+        }
+        return sum;
+      }
       final prefix = '${row.itemNumber}.';
       double sum = 0.0;
       for (final child in partidas) {
@@ -1276,26 +1300,33 @@ class _CronogramaTabState extends State<CronogramaTab> {
                       color: Colors.grey.shade200,
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: Stack(
-                      children: [
-                        Positioned(
-                          left: startFraction * 260,
-                          width: (widthFraction * 260).clamp(24.0, 260.0),
-                          top: 0,
-                          bottom: 0,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.blue.shade600,
-                                  Colors.teal.shade500,
-                                ],
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final trackW = constraints.maxWidth > 0 ? constraints.maxWidth : 260.0;
+                        final leftPx = (startFraction * trackW).clamp(0.0, trackW);
+                        final barW = (widthFraction * trackW).clamp(16.0, trackW - leftPx);
+                        return Stack(
+                          children: [
+                            Positioned(
+                              left: leftPx,
+                              width: barW,
+                              top: 0,
+                              bottom: 0,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.blue.shade600,
+                                      Colors.teal.shade500,
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(4),
                             ),
-                          ),
-                        ),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 6),

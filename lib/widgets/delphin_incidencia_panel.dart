@@ -5,6 +5,7 @@ import '../models/presupuesto.dart';
 import '../models/resource.dart';
 import '../providers/presupuesto_provider.dart';
 import '../utils/number_format_utils.dart';
+import '../views/gastos_generales_screen.dart';
 
 /// Panel inferior estilo Delphin Express BIM 360:
 /// - Barra de Moneda activa + Tipo de Cambio (T.C.) + Conversión en vivo S/. <-> USD ($)
@@ -29,6 +30,7 @@ class _DelphinIncidenciaPanelState extends State<DelphinIncidenciaPanel> {
   final _numFormat = NumberFormat('#,##0.00', 'es_PE');
   final _tcFormat = NumberFormat('0.0000', 'es_PE');
   bool _verEnDolares = false;
+  bool _soloSubpresupuesto = false;
 
   void _openEditTipoCambioDialog(BuildContext context, double currentTC) {
     final ctrl = TextEditingController(text: currentTC.toStringAsFixed(4));
@@ -84,19 +86,23 @@ class _DelphinIncidenciaPanelState extends State<DelphinIncidenciaPanel> {
   @override
   Widget build(BuildContext context) {
     final p = widget.presupuesto;
+    final activeSub = p.activeSubpresupuesto;
     final tc = p.tipoCambio > 0 ? p.tipoCambio : 3.75;
     final divisor = _verEnDolares ? tc : 1.0;
     final symbol = _verEnDolares ? 'US\$' : p.currencySymbol;
 
     // Incidencia de costos directos (MO, MAT, EQ, SC)
-    final incidencia = p.calcularIncidenciaCostos();
+    final incidencia = p.calcularIncidenciaCostos(
+      subpresupuestoId: _soloSubpresupuesto ? activeSub?.id : null,
+    );
     final mo = (incidencia[ResourceType.manoDeObra] ?? 0.0) / divisor;
     final mat = (incidencia[ResourceType.material] ?? 0.0) / divisor;
     final eq = (incidencia[ResourceType.equipo] ?? 0.0) / divisor;
     final sc = (incidencia[ResourceType.subcontrato] ?? 0.0) / divisor;
     final sumIncidencia = mo + mat + eq + sc;
-    final baseCD = (p.totalCostoDirecto / divisor) > 0
-        ? (p.totalCostoDirecto / divisor)
+    final rawCD = (_soloSubpresupuesto && activeSub != null) ? activeSub.costoDirecto : p.totalCostoDirecto;
+    final baseCD = (rawCD / divisor) > 0
+        ? (rawCD / divisor)
         : (sumIncidencia > 0 ? sumIncidencia : 1.0);
 
     final pctMO = sumIncidencia > 0 ? (mo / sumIncidencia * 100.0) : 0.0;
@@ -105,15 +111,15 @@ class _DelphinIncidenciaPanelState extends State<DelphinIncidenciaPanel> {
     final pctSC = sumIncidencia > 0 ? (sc / sumIncidencia * 100.0) : 0.0;
 
     // Cálculos del Pie Resumen Único con Factores
-    final cd = p.totalCostoDirecto / divisor;
+    final cd = rawCD / divisor;
     final ggPct = p.piePresupuesto.porcentajeGGFijos + p.piePresupuesto.porcentajeGGVariables;
-    final ggMonto = p.totalGastosGenerales / divisor;
+    final ggMonto = p.piePresupuesto.calcularGGTotal(rawCD) / divisor;
     final utilPct = p.piePresupuesto.porcentajeUtilidad;
-    final utilMonto = p.totalUtilidad / divisor;
-    final parcial = p.subtotal / divisor;
+    final utilMonto = p.piePresupuesto.calcularUtilidad(rawCD) / divisor;
+    final parcial = p.piePresupuesto.calcularSubtotal(rawCD) / divisor;
     final igvPct = p.piePresupuesto.aplicarIGV ? p.piePresupuesto.porcentajeIGV : 0.0;
-    final igvMonto = p.igv / divisor;
-    final total = p.totalPresupuesto / divisor;
+    final igvMonto = p.piePresupuesto.calcularIGV(rawCD) / divisor;
+    final total = p.piePresupuesto.calcularTotalPresupuesto(rawCD) / divisor;
 
     final factorCD = cd > 0 ? 1.00 : 0.00;
     final factorGG = cd > 0 ? (ggMonto / cd) : 0.00;
@@ -162,7 +168,9 @@ class _DelphinIncidenciaPanelState extends State<DelphinIncidenciaPanel> {
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
                     ),
                     Text(
-                      _verEnDolares ? 'dólar estadounidense (US\$)' : 'sol peruano (S/.)',
+                      _verEnDolares
+                          ? 'dólar estadounidense (US\$)'
+                          : '${p.currencyName.isNotEmpty ? p.currencyName.toLowerCase() : "sol peruano"} (${p.currencySymbol})',
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                     ),
                   ],
@@ -519,35 +527,114 @@ class _DelphinIncidenciaPanelState extends State<DelphinIncidenciaPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Cabecera estilo Delphin: [Resumen] PIE RESUMEN ÚNICO POR PROYECTO
+        // Cabecera estilo Delphin: [Resumen ▼] PIE RESUMEN ÚNICO POR PROYECTO
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           color: const Color(0xFFE2E8F0),
           child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(3),
-                  border: Border.all(color: Colors.blueGrey.shade300),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.settings_outlined, size: 12, color: Color(0xFF1E3A8A)),
-                    SizedBox(width: 4),
-                    Text('Resumen', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
-                    SizedBox(width: 2),
-                    Icon(Icons.arrow_drop_down, size: 14),
-                  ],
+              PopupMenuButton<String>(
+                tooltip: 'Opciones de Vista Resumen',
+                onSelected: (val) {
+                  if (val == 'proyecto') {
+                    setState(() => _soloSubpresupuesto = false);
+                  } else if (val == 'sub') {
+                    setState(() => _soloSubpresupuesto = true);
+                  } else if (val == 'moneda') {
+                    setState(() => _verEnDolares = !_verEnDolares);
+                  } else if (val == 'tc') {
+                    _openEditTipoCambioDialog(context, widget.presupuesto.tipoCambio > 0 ? widget.presupuesto.tipoCambio : 3.75);
+                  } else if (val == 'gg') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const GastosGeneralesScreen()),
+                    );
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'proyecto',
+                    child: Row(
+                      children: [
+                        Icon(!_soloSubpresupuesto ? Icons.check : Icons.account_balance, size: 16),
+                        const SizedBox(width: 8),
+                        const Text('Todo el Proyecto', style: TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'sub',
+                    child: Row(
+                      children: [
+                        Icon(_soloSubpresupuesto ? Icons.check : Icons.folder_outlined, size: 16),
+                        const SizedBox(width: 8),
+                        const Text('Solo Subpresupuesto Activo', style: TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'moneda',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.swap_horiz, size: 16),
+                        const SizedBox(width: 8),
+                        Text(_verEnDolares ? 'Ver en Moneda Local' : 'Convertir a Dólares (US\$)', style: const TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'tc',
+                    child: Row(
+                      children: [
+                        Icon(Icons.currency_exchange, size: 16),
+                        SizedBox(width: 8),
+                        Text('Configurar Tipo de Cambio', style: TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'gg',
+                    child: Row(
+                      children: [
+                        Icon(Icons.analytics_outlined, size: 16),
+                        SizedBox(width: 8),
+                        Text('Editar Gastos Generales', style: TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(3),
+                    border: Border.all(color: Colors.blueGrey.shade300),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.settings_outlined, size: 12, color: Color(0xFF1E3A8A)),
+                      const SizedBox(width: 4),
+                      Text(
+                        _soloSubpresupuesto ? 'Subpres.' : 'Resumen',
+                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(Icons.arrow_drop_down, size: 14),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'PIE RESUMEN ÚNICO POR PROYECTO',
-                  style: TextStyle(
+                  _soloSubpresupuesto && widget.presupuesto.activeSubpresupuesto != null
+                      ? 'PIE RESUMEN: ${widget.presupuesto.activeSubpresupuesto!.name.toUpperCase()}'
+                      : 'PIE RESUMEN ÚNICO POR PROYECTO',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF1E3A8A),

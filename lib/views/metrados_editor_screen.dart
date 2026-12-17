@@ -36,24 +36,34 @@ class _MetradosEditorScreenState extends State<MetradosEditorScreen> {
   void _openLineDialog({MetradoLine? existingLine, int? index}) {
     final descCtrl = TextEditingController(text: existingLine?.descripcion ?? '');
     final vecesCtrl = TextEditingController(text: (existingLine?.veces ?? 1.0).toString());
+    final cantElemCtrl = TextEditingController(text: (existingLine?.cantidadPorElemento ?? 1.0).toString());
     final largoCtrl = TextEditingController(text: (existingLine?.largo ?? 1.0).toString());
     final anchoCtrl = TextEditingController(text: (existingLine?.ancho ?? 1.0).toString());
     final altoCtrl = TextEditingController(text: (existingLine?.alto ?? 1.0).toString());
+    final planoCtrl = TextEditingController(text: existingLine?.planoReferencia ?? '');
+    String? diametroSel = existingLine?.diametroAcero;
 
-    double calcParcial() {
-      final v = double.tryParse(vecesCtrl.text) ?? 1.0;
-      final l = double.tryParse(largoCtrl.text) ?? 1.0;
-      final a = double.tryParse(anchoCtrl.text) ?? 1.0;
-      final h = double.tryParse(altoCtrl.text) ?? 1.0;
-      return v * l * a * h;
-    }
+    double parseNum(TextEditingController c, double fallback) =>
+        double.tryParse(c.text.trim().replaceAll(',', '.')) ?? fallback;
+
+    MetradoLine buildDraft() => MetradoLine(
+          id: existingLine?.id ?? _uuid.v4(),
+          descripcion: descCtrl.text.trim().isEmpty ? 'Elemento' : descCtrl.text.trim(),
+          veces: parseNum(vecesCtrl, 1.0),
+          cantidadPorElemento: parseNum(cantElemCtrl, 1.0),
+          largo: parseNum(largoCtrl, 1.0),
+          ancho: diametroSel != null ? null : parseNum(anchoCtrl, 1.0),
+          alto: diametroSel != null ? null : parseNum(altoCtrl, 1.0),
+          planoReferencia: planoCtrl.text.trim(),
+          diametroAcero: diametroSel,
+        );
 
     showDialog(
       context: context,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDlgState) {
-            final parcialActual = calcParcial();
+            final parcialActual = buildDraft().parcial;
             return AlertDialog(
               title: Text(
                 existingLine == null ? 'Nueva Línea de Metrado' : 'Editar Línea de Metrado',
@@ -73,7 +83,7 @@ class _MetradosEditorScreenState extends State<MetradosEditorScreen> {
                       ),
                       textCapitalization: TextCapitalization.characters,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
@@ -81,7 +91,7 @@ class _MetradosEditorScreenState extends State<MetradosEditorScreen> {
                             controller: vecesCtrl,
                             keyboardType: const TextInputType.numberWithOptions(decimal: true),
                             decoration: const InputDecoration(
-                              labelText: 'N° Veces',
+                              labelText: 'N° Veces / Elem.',
                               hintText: '1.0',
                               border: OutlineInputBorder(),
                               isDense: true,
@@ -90,6 +100,46 @@ class _MetradosEditorScreenState extends State<MetradosEditorScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: cantElemCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Cant. x Elem.',
+                              hintText: '1.0',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            onChanged: (_) => setDlgState(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String?>(
+                      initialValue: diametroSel,
+                      decoration: const InputDecoration(
+                        labelText: 'Modo / Diámetro de Acero (opcional)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Geométrico (Largo × Ancho × Alto)', style: TextStyle(fontSize: 12)),
+                        ),
+                        ...MetradoLine.pesosAceroKgPorMetro.entries.map(
+                          (e) => DropdownMenuItem<String?>(
+                            value: e.key,
+                            child: Text('Acero Ø ${e.key} (${e.value.toStringAsFixed(3)} kg/m)', style: const TextStyle(fontSize: 12)),
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) => setDlgState(() => diametroSel = val),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
                         Expanded(
                           child: TextField(
                             controller: largoCtrl,
@@ -103,41 +153,49 @@ class _MetradosEditorScreenState extends State<MetradosEditorScreen> {
                             onChanged: (_) => setDlgState(() {}),
                           ),
                         ),
+                        if (diametroSel == null) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: anchoCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                labelText: 'Ancho (m)',
+                                hintText: '1.0',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              onChanged: (_) => setDlgState(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: altoCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                labelText: 'Alto/Esp. (m)',
+                                hintText: '1.0',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              onChanged: (_) => setDlgState(() {}),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: anchoCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'Ancho (m)',
-                              hintText: '1.0',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            onChanged: (_) => setDlgState(() {}),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: altoCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'Alto/Esp. (m)',
-                              hintText: '1.0',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            onChanged: (_) => setDlgState(() {}),
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: planoCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Plano / Referencia (ej. E-01)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      textCapitalization: TextCapitalization.characters,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
@@ -172,20 +230,7 @@ class _MetradosEditorScreenState extends State<MetradosEditorScreen> {
                 ),
                 FilledButton(
                   onPressed: () {
-                    final desc = descCtrl.text.trim();
-                    final veces = double.tryParse(vecesCtrl.text) ?? 1.0;
-                    final largo = double.tryParse(largoCtrl.text) ?? 1.0;
-                    final ancho = double.tryParse(anchoCtrl.text) ?? 1.0;
-                    final alto = double.tryParse(altoCtrl.text) ?? 1.0;
-
-                    final line = MetradoLine(
-                      id: existingLine?.id ?? _uuid.v4(),
-                      descripcion: desc.isEmpty ? 'Elemento' : desc,
-                      veces: veces,
-                      largo: largo,
-                      ancho: ancho,
-                      alto: alto,
-                    );
+                    final line = buildDraft();
 
                     setState(() {
                       if (index != null && index >= 0) {

@@ -1,3 +1,4 @@
+import '../utils/redondeo.dart';
 import 'resource.dart';
 
 class ApuItem {
@@ -43,15 +44,17 @@ class ApuItem {
   }
 
   /// Cantidad efectiva incluyendo desperdicio si aplica
-  double get cantidadConDesperdicio => cantidad * (1.0 + (desperdicio / 100.0));
+  /// Redondeada a 4 decimales (S10).
+  double get cantidadConDesperdicio => Redondeo.cantidad(cantidad * (1.0 + (desperdicio / 100.0)));
 
   /// Calcula el costo parcial del insumo en el APU.
   /// Si es porcentaje de MO (ej. Herramientas manuales), depende del subtotal de Mano de Obra.
   double calculateParcial({double subtotalMO = 0.0}) {
+    // Parcial redondeado a 2 decimales (S10)
     if (isPercentageOfMO) {
-      return subtotalMO * (percentageValue / 100.0);
+      return Redondeo.monto(subtotalMO * (percentageValue / 100.0));
     }
-    return cantidadConDesperdicio * precioUnitario;
+    return Redondeo.monto(cantidadConDesperdicio * precioUnitario);
   }
 
   ApuItem copyWith({

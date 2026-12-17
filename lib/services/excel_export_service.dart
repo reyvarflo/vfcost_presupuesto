@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/presupuesto.dart';
 import '../models/subpresupuesto.dart';
+import 'insumos_service.dart';
 
 class ExcelExportService {
   static final _currencyFormat = NumberFormat('0.00', 'en_US');
@@ -30,7 +31,7 @@ class ExcelExportService {
       final item = partida.itemNumber;
       final desc = partida.description.replaceAll('"', '""');
       final und = partida.isTitle ? '' : partida.unit;
-      final metrado = partida.isTitle ? '' : _currencyFormat.format(partida.metrado);
+      final metrado = partida.isTitle ? '' : _currencyFormat.format(partida.metradoEfectivo);
       final precio = partida.isTitle ? '' : _currencyFormat.format(partida.precioUnitario);
       final parcial = _currencyFormat.format(partida.costoParcial);
 
@@ -66,40 +67,14 @@ class ExcelExportService {
 
     buffer.writeln('Tipo,Codigo,Descripcion,Und,Indice Unificado,Cantidad Total,Precio Unitario (${p.currencySymbol}),Costo Total (${p.currencySymbol})');
 
-    final resourceMap = <String, Map<String, dynamic>>{};
+    final consolidated = InsumosService.consolidar([sub]);
 
-    for (final partida in sub.partidas) {
-      if (partida.isTitle) continue;
-      for (final apu in partida.apuItems) {
-        if (apu.isPercentageOfMO) continue;
-        final key = apu.resourceId.isNotEmpty ? apu.resourceId : apu.resourceCode;
-        final totalCant = apu.cantidad * partida.metrado;
-        final totalCost = totalCant * apu.precioUnitario;
-
-        if (resourceMap.containsKey(key)) {
-          resourceMap[key]!['cantidad'] = (resourceMap[key]!['cantidad'] as double) + totalCant;
-          resourceMap[key]!['costoTotal'] = (resourceMap[key]!['costoTotal'] as double) + totalCost;
-        } else {
-          resourceMap[key] = {
-            'tipo': apu.type.displayName,
-            'codigo': apu.resourceCode,
-            'descripcion': apu.resourceDescription,
-            'und': apu.unit,
-            'iu': apu.unifiedIndex,
-            'cantidad': totalCant,
-            'precio': apu.precioUnitario,
-            'costoTotal': totalCost,
-          };
-        }
-      }
-    }
-
-    final sorted = resourceMap.values.toList()
-      ..sort((a, b) => (a['tipo'] as String).compareTo(b['tipo'] as String));
-
-    for (final row in sorted) {
+    for (final row in consolidated) {
+      final descEsc = row.descripcion.replaceAll('"', '""');
+      final cantFormatted = row.esPorcentajeMO ? '-' : _currencyFormat.format(row.cantidad);
+      final precioFormatted = row.esPorcentajeMO ? '-' : _currencyFormat.format(row.precio);
       buffer.writeln(
-        '"${row['tipo']}","${row['codigo']}","${row['descripcion']}","${row['und']}","${row['iu']}","${_currencyFormat.format(row['cantidad'])}","${_currencyFormat.format(row['precio'])}","${_currencyFormat.format(row['costoTotal'])}"',
+        '"${row.tipo.displayName}","${row.code}","$descEsc","${row.unidad}","${row.iu}","$cantFormatted","$precioFormatted","${_currencyFormat.format(row.parcial)}"',
       );
     }
 

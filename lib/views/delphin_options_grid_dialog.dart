@@ -4,7 +4,6 @@ import '../providers/presupuesto_provider.dart';
 import 'cloud_drive_screen.dart';
 import 'delphin_costos_unitarios_screen.dart';
 import 'resource_catalog_screen.dart';
-import 'tabs/reportes_tab.dart';
 
 class DelphinOptionsGridDialog extends StatelessWidget {
   const DelphinOptionsGridDialog({super.key});
@@ -384,36 +383,204 @@ class DelphinOptionsGridDialog extends StatelessWidget {
   }
 
   void _openParametros(BuildContext context) {
+    final provider = context.read<PresupuestoProvider>();
+    final active = provider.activePresupuesto;
+
+    if (active == null) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.settings, color: Colors.blueGrey),
+              SizedBox(width: 8),
+              Text('Parámetros Generales de Costos'),
+            ],
+          ),
+          content: const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('• Moneda Principal: Soles (S/.) / PEN', style: TextStyle(fontSize: 12)),
+              SizedBox(height: 6),
+              Text('• Moneda Secundaria: Dólares Americanos (\$) / USD', style: TextStyle(fontSize: 12)),
+              SizedBox(height: 6),
+              Text('• Jornada Laboral Estándar: 8.0 horas/día', style: TextStyle(fontSize: 12)),
+              SizedBox(height: 6),
+              Text('• Impuesto General a las Ventas (IGV): 18.00%', style: TextStyle(fontSize: 12)),
+              SizedBox(height: 6),
+              Text('• Fórmula Polinómica: Normativa D.S. N° 011-79-VC (Máx 8 monomios)', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Aceptar')),
+          ],
+        ),
+      );
+      return;
+    }
+
+    final jornadaCtrl = TextEditingController(text: active.jornada.toStringAsFixed(2));
+    final tcCtrl = TextEditingController(text: active.tipoCambio.toStringAsFixed(3));
+    final plazoCtrl = TextEditingController(text: active.plazoDias.toString());
+    final igvCtrl = TextEditingController(text: active.piePresupuesto.porcentajeIGV.toStringAsFixed(2));
+    bool aplicarIgv = active.piePresupuesto.aplicarIGV;
+    String metodoAcu = active.metodoCalculoAcu;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.settings, color: Colors.blueGrey),
-            SizedBox(width: 8),
-            Text('Parámetros Generales de Costos'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.settings, color: Colors.blueGrey),
+              SizedBox(width: 8),
+              Expanded(child: Text('Parámetros del Proyecto Activo', style: TextStyle(fontSize: 16))),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${active.code} - ${active.name}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1E3A8A)),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: jornadaCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Jornada (h/día)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: tcCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Tipo de Cambio',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: plazoCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Plazo Contractual (días)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: igvCtrl,
+                          enabled: aplicarIgv,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'IGV (%)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Aplicar I.G.V. al Pie del Presupuesto', style: TextStyle(fontSize: 12.5)),
+                    value: aplicarIgv,
+                    onChanged: (v) => setDialogState(() => aplicarIgv = v),
+                  ),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    initialValue: metodoAcu,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Método de Cálculo ACU',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'Por Rendimiento de Cuadrilla',
+                        child: Text('Por Rendimiento de Cuadrilla', style: TextStyle(fontSize: 12.5)),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Por Asignación de Recursos',
+                        child: Text('Por Asignación de Recursos', style: TextStyle(fontSize: 12.5)),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => metodoAcu = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Moneda: ${active.currencySymbol} (${active.currencyName}) • Fórmula Polinómica: D.S. N° 011-79-VC (Máx 8 monomios)',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: () async {
+                final j = double.tryParse(jornadaCtrl.text.replaceAll(',', '.')) ?? active.jornada;
+                final tc = double.tryParse(tcCtrl.text.replaceAll(',', '.')) ?? active.tipoCambio;
+                final plazo = int.tryParse(plazoCtrl.text) ?? active.plazoDias;
+                final igv = double.tryParse(igvCtrl.text.replaceAll(',', '.')) ?? active.piePresupuesto.porcentajeIGV;
+
+                final updated = active.copyWith(
+                  jornada: j > 0 ? j : active.jornada,
+                  tipoCambio: tc > 0 ? tc : active.tipoCambio,
+                  plazoDias: plazo > 0 ? plazo : active.plazoDias,
+                  metodoCalculoAcu: metodoAcu,
+                  piePresupuesto: active.piePresupuesto.copyWith(
+                    aplicarIGV: aplicarIgv,
+                    porcentajeIGV: igv >= 0 ? igv : active.piePresupuesto.porcentajeIGV,
+                  ),
+                );
+                await provider.updatePresupuestoMetadata(updated);
+                await provider.procesarPresupuesto();
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Parámetros actualizados y presupuesto recalculado.'),
+                      backgroundColor: Colors.teal,
+                    ),
+                  );
+                }
+              },
+              child: const Text('Guardar y Recalcular'),
+            ),
           ],
         ),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('• Moneda Principal: Soles (S/.) / PEN', style: TextStyle(fontSize: 12)),
-            SizedBox(height: 6),
-            Text('• Moneda Secundaria: Dólares Americanos (\$) / USD', style: TextStyle(fontSize: 12)),
-            SizedBox(height: 6),
-            Text('• Jornada Laboral Estándar: 8.0 horas/día', style: TextStyle(fontSize: 12)),
-            SizedBox(height: 6),
-            Text('• Impuesto General a las Ventas (IGV): 18.00%', style: TextStyle(fontSize: 12)),
-            SizedBox(height: 6),
-            Text('• Fórmula Polinómica: Normativa D.S. N° 011-79-VC (Máx 8 monomios)', style: TextStyle(fontSize: 12)),
-            SizedBox(height: 6),
-            Text('• Motor de Base de Datos: SQLite Relacional + Room Offline', style: TextStyle(fontSize: 12)),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Aceptar')),
-        ],
       ),
     );
   }
@@ -506,9 +673,166 @@ class DelphinOptionsGridDialog extends StatelessWidget {
   }
 
   void _openEncabezados(BuildContext context) {
-    Navigator.pop(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Los encabezados y logos se configuran en la pestaña Reportes (PDF / Excel)')),
+    final provider = context.read<PresupuestoProvider>();
+    final active = provider.activePresupuesto;
+
+    if (active == null) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Encabezados de Reporte'),
+          content: const Text('Seleccione primero un proyecto activo para configurar su rótulo de entidad, cliente, ubicación y autor.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Aceptar')),
+          ],
+        ),
+      );
+      return;
+    }
+
+    final clientCtrl = TextEditingController(text: active.client);
+    final locationCtrl = TextEditingController(text: active.location);
+    final hechoPorCtrl = TextEditingController(text: active.hechoPor);
+    final deptoCtrl = TextEditingController(text: active.departamento);
+    final provCtrl = TextEditingController(text: active.provincia);
+    final distCtrl = TextEditingController(text: active.distrito);
+    String modalidad = active.modalidadEjecucion;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.subtitles, color: Colors.orange),
+              SizedBox(width: 8),
+              Expanded(child: Text('Encabezados y Rótulo de Reportes', style: TextStyle(fontSize: 15.5))),
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: clientCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Cliente / Entidad Contratante (Encabezado PDF)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: locationCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Ubicación de Obra (Rótulo)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: deptoCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Departamento',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: provCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Provincia',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: distCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Distrito',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: hechoPorCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Elaborado por / Ingeniero Responsable',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: modalidad,
+                    decoration: const InputDecoration(
+                      labelText: 'Modalidad de Ejecución',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'Por contrata', child: Text('Por contrata')),
+                      DropdownMenuItem(value: 'Por administración directa', child: Text('Por administración directa')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => modalidad = v);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            FilledButton.icon(
+              icon: const Icon(Icons.save, size: 16),
+              label: const Text('Guardar Encabezado'),
+              onPressed: () async {
+                final updated = active.copyWith(
+                  client: clientCtrl.text.trim(),
+                  location: locationCtrl.text.trim(),
+                  departamento: deptoCtrl.text.trim(),
+                  provincia: provCtrl.text.trim(),
+                  distrito: distCtrl.text.trim(),
+                  hechoPor: hechoPorCtrl.text.trim().isNotEmpty ? hechoPorCtrl.text.trim() : active.hechoPor,
+                  modalidadEjecucion: modalidad,
+                );
+                await provider.updatePresupuestoMetadata(updated);
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Encabezados de presupuesto y reportes actualizados.'),
+                      backgroundColor: Colors.teal,
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -520,19 +844,5 @@ class DelphinOptionsGridDialog extends StatelessWidget {
         builder: (_) => const DelphinCostosUnitariosScreen(initialDialog: 4),
       ),
     );
-  }
-
-  String _getIuName(int iu) {
-    const nombres = {
-      1: 'Aceite', 2: 'Acero de construcción liso', 3: 'Acero de construcción corrugado',
-      4: 'Agregado fino', 5: 'Agregado grueso', 6: 'Alambre y cable de cobre desnudo',
-      7: 'Alambre y cable TW y THW', 8: 'Alcantarilla metálica', 9: 'Arena', 10: 'Asfalto',
-      17: 'Bloque y ladrillo', 21: 'Cemento Portland tipo I', 27: 'Combustible (Petróleo D-2)',
-      37: 'Herramienta manual', 39: 'Índice general de precios al consumidor (GG + Utilidad)',
-      43: 'Madera nacional para encofrado', 47: 'Mano de obra inc. leyes sociales',
-      48: 'Maquinaria y equipo nacional', 49: 'Maquinaria y equipo importado',
-      69: 'Tubería de PVC para agua', 70: 'Tubería de PVC para desagüe', 78: 'Yeso',
-    };
-    return nombres[iu] ?? 'Índice Unificado ${iu.toString().padLeft(2, '0')}';
   }
 }

@@ -1,3 +1,5 @@
+import '../utils/redondeo.dart';
+
 class PiePresupuesto {
   final double porcentajeGGFijos; // ej: 3.0 (%)
   final double porcentajeGGVariables; // ej: 7.0 (%)
@@ -15,28 +17,30 @@ class PiePresupuesto {
 
   double get porcentajeGGTotal => porcentajeGGFijos + porcentajeGGVariables;
 
+  // Cada línea del pie se redondea a 2 decimales y los totales son la suma
+  // de las líneas ya redondeadas (como S10), para que el pie cuadre al céntimo.
   double calcularGGFijos(double costoDirecto) =>
-      costoDirecto * (porcentajeGGFijos / 100.0);
+      Redondeo.monto(costoDirecto * (porcentajeGGFijos / 100.0));
 
   double calcularGGVariables(double costoDirecto) =>
-      costoDirecto * (porcentajeGGVariables / 100.0);
+      Redondeo.monto(costoDirecto * (porcentajeGGVariables / 100.0));
 
   double calcularGGTotal(double costoDirecto) =>
-      costoDirecto * (porcentajeGGTotal / 100.0);
+      Redondeo.monto(calcularGGFijos(costoDirecto) + calcularGGVariables(costoDirecto));
 
   double calcularUtilidad(double costoDirecto) =>
-      costoDirecto * (porcentajeUtilidad / 100.0);
+      Redondeo.monto(costoDirecto * (porcentajeUtilidad / 100.0));
 
-  double calcularSubtotal(double costoDirecto) =>
-      costoDirecto + calcularGGTotal(costoDirecto) + calcularUtilidad(costoDirecto);
+  double calcularSubtotal(double costoDirecto) => Redondeo.monto(
+      Redondeo.monto(costoDirecto) + calcularGGTotal(costoDirecto) + calcularUtilidad(costoDirecto));
 
   double calcularIGV(double costoDirecto) {
     if (!aplicarIGV) return 0.0;
-    return calcularSubtotal(costoDirecto) * (porcentajeIGV / 100.0);
+    return Redondeo.monto(calcularSubtotal(costoDirecto) * (porcentajeIGV / 100.0));
   }
 
   double calcularTotalPresupuesto(double costoDirecto) {
-    return calcularSubtotal(costoDirecto) + calcularIGV(costoDirecto);
+    return Redondeo.monto(calcularSubtotal(costoDirecto) + calcularIGV(costoDirecto));
   }
 
   PiePresupuesto copyWith({

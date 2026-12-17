@@ -1,5 +1,8 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:excel/excel.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -39,22 +42,52 @@ class DelphinExcelService {
     final bytes = excel.encode();
     if (bytes == null) return null;
 
+    final sanitizedName = p.name.replaceAll(RegExp(r'[^\w\s-]'), '_').trim();
+    if (kIsWeb) {
+      if (share) {
+        await FilePicker.saveFile(
+          dialogTitle: 'Guardar Presupuesto Excel (.xlsx)',
+          fileName: '${sanitizedName}_DelphinExpress.xlsx',
+          bytes: Uint8List.fromList(bytes),
+          type: FileType.custom,
+          allowedExtensions: ['xlsx'],
+        );
+      }
+      return null;
+    }
+
     Directory tempDir;
     try {
       tempDir = await getTemporaryDirectory();
     } catch (_) {
       tempDir = Directory.systemTemp;
     }
-    final sanitizedName = p.name.replaceAll(RegExp(r'[^\w\s-]'), '_').trim();
     final filePath = '${tempDir.path}/${sanitizedName}_DelphinExpress.xlsx';
     final file = File(filePath);
     await file.writeAsBytes(bytes);
 
     if (share) {
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
-        subject: 'Presupuesto Delphin Express - ${p.name}',
-      );
+      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+        final uri = await FilePicker.saveFile(
+          dialogTitle: 'Guardar Presupuesto Excel (.xlsx)',
+          fileName: '${sanitizedName}_DelphinExpress.xlsx',
+          bytes: Uint8List.fromList(bytes),
+          type: FileType.custom,
+          allowedExtensions: ['xlsx'],
+        );
+        if (uri != null) {
+          try {
+            final saved = File.fromUri(uri);
+            await saved.writeAsBytes(bytes, flush: true);
+            return saved;
+          } catch (_) {}
+        }
+      } else {
+        await Share.shareXFiles(
+          [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
+          subject: 'Presupuesto Delphin Express - ${p.name}',
+        );
+      }
     }
 
     return file;
@@ -97,7 +130,7 @@ class DelphinExcelService {
         TextCellValue(isTitle ? 'TITULO' : 'PARTIDA'),
         IntCellValue(nivel),
         isTitle ? TextCellValue('') : TextCellValue(partida.unit),
-        isTitle ? TextCellValue('') : DoubleCellValue(partida.metrado),
+        isTitle ? TextCellValue('') : DoubleCellValue(partida.metradoEfectivo),
         isTitle ? TextCellValue('') : DoubleCellValue(partida.precioUnitario),
         DoubleCellValue(partida.costoParcial),
       ]);
@@ -158,7 +191,7 @@ class DelphinExcelService {
           TextCellValue(apu.resourceDescription),
           TextCellValue(apu.unit),
           DoubleCellValue(apu.cuadrilla),
-          DoubleCellValue(apu.cantidad),
+          DoubleCellValue(apu.isPercentageOfMO ? apu.percentageValue : apu.cantidadConDesperdicio),
           DoubleCellValue(apu.precioUnitario),
           DoubleCellValue(apu.calculateParcial(subtotalMO: partida.subtotalMO)),
         ]);

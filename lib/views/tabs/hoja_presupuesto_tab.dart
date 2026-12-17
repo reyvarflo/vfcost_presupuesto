@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/partida.dart';
 import '../../providers/presupuesto_provider.dart';
@@ -20,7 +19,6 @@ class HojaPresupuestoTab extends StatefulWidget {
 }
 
 class _HojaPresupuestoTabState extends State<HojaPresupuestoTab> {
-  final _currencyFormat = NumberFormat('#,##0.00', 'es_PE');
   String _search = '';
   final Set<String> _collapsedTitleIds = {};
 
@@ -117,7 +115,6 @@ class _HojaPresupuestoTabState extends State<HojaPresupuestoTab> {
     for (int i = titleIndex + 1; i < allPartidas.length; i++) {
       final current = allPartidas[i];
       final byPrefix = current.itemNumber.startsWith(prefix);
-      final byLevel = current.level > title.level && !current.isTitle;
       final isSubTitleHigher = current.isTitle && current.level <= title.level && !byPrefix;
       if (isSubTitleHigher) break;
       if (byPrefix || current.level > title.level) {

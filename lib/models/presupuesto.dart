@@ -1,3 +1,4 @@
+import '../utils/redondeo.dart';
 import 'formula_polinomica.dart';
 import 'gasto_general.dart';
 import 'pie_presupuesto.dart';
@@ -83,7 +84,7 @@ class Presupuesto {
   }
 
   double get totalCostoDirecto =>
-      subpresupuestos.fold(0.0, (sum, sub) => sum + sub.costoDirecto);
+      Redondeo.monto(subpresupuestos.fold(0.0, (sum, sub) => sum + sub.costoDirecto));
 
   double get totalGastosGenerales => piePresupuesto.calcularGGTotal(totalCostoDirecto);
 
@@ -91,16 +92,16 @@ class Presupuesto {
 
   double get totalGGFijosDesagregado {
     if (!usarGGDesagregado) return piePresupuesto.calcularGGFijos(totalCostoDirecto);
-    return gastosGenerales
+    return Redondeo.monto(gastosGenerales
         .where((g) => g.tipo == TipoGasto.fijo)
-        .fold(0.0, (s, g) => s + g.parcial);
+        .fold(0.0, (s, g) => s + g.parcial));
   }
 
   double get totalGGVariablesDesagregado {
     if (!usarGGDesagregado) return piePresupuesto.calcularGGVariables(totalCostoDirecto);
-    return gastosGenerales
+    return Redondeo.monto(gastosGenerales
         .where((g) => g.tipo == TipoGasto.variable)
-        .fold(0.0, (s, g) => s + g.parcial);
+        .fold(0.0, (s, g) => s + g.parcial));
   }
 
   double get subtotal => piePresupuesto.calcularSubtotal(totalCostoDirecto);
@@ -125,19 +126,13 @@ class Presupuesto {
 
     for (final sub in subs) {
       for (final partida in sub.partidas) {
-        if (partida.isTitle || partida.metrado <= 0) continue;
+        final double m = partida.metradoEfectivo;
+        if (partida.isTitle || m <= 0) continue;
         // Subtotal de mano de obra unitario para calcular herramientas (%MO)
-        double unitMO = 0.0;
+        final double unitMO = partida.subtotalMO;
         for (final apu in partida.apuItems) {
-          if (apu.type == ResourceType.manoDeObra && !apu.isPercentageOfMO) {
-            unitMO += apu.cantidad * apu.precioUnitario;
-          }
-        }
-        for (final apu in partida.apuItems) {
-          final double unitParcial = apu.isPercentageOfMO
-              ? unitMO * (apu.percentageValue / 100.0)
-              : apu.cantidad * apu.precioUnitario;
-          final double totalInsumo = unitParcial * partida.metrado;
+          final double unitParcial = apu.calculateParcial(subtotalMO: unitMO);
+          final double totalInsumo = unitParcial * m;
           result[apu.type] = (result[apu.type] ?? 0.0) + totalInsumo;
         }
       }

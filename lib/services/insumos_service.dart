@@ -58,7 +58,7 @@ class InsumosService {
             ),
           );
           entry.parcial += apu.calculateParcial(subtotalMO: subMO) * m;
-          if (!apu.isPercentageOfMO) entry.cantidad += apu.cantidad * m;
+          if (!apu.isPercentageOfMO) entry.cantidad += apu.cantidadConDesperdicio * m;
         }
       }
     }

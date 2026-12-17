@@ -572,15 +572,20 @@ class _DelphinCostosUnitariosScreenState
                     color: const Color(0xFFEF6C00),
                     label: 'Importar a Obra',
                     sublabel: 'Enviar Partida',
-                    onTap: () {
+                    onTap: () async {
                       if (_selectedItem == null) return;
-                      provider.importPartidaFromLibrary(_selectedItem!.partida);
+                      final ok = await provider.importPartidaFromLibrary(_selectedItem!.partida);
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            '✅ Partida "${_selectedItem!.partida.description}" enviada a ${activePresupuesto?.name ?? "el presupuesto activo"}',
+                            ok
+                                ? '✅ Partida "${_selectedItem!.partida.description}" enviada a ${activePresupuesto?.name ?? "el presupuesto activo"}'
+                                : (activePresupuesto == null
+                                    ? 'Seleccione primero un presupuesto activo en la pantalla principal.'
+                                    : 'No se pudo importar: el presupuesto "${activePresupuesto.name}" está bloqueado.'),
                           ),
-                          backgroundColor: Colors.green.shade800,
+                          backgroundColor: ok ? Colors.green.shade800 : Colors.orange.shade800,
                         ),
                       );
                     },
@@ -978,6 +983,7 @@ class _DelphinCostosUnitariosScreenState
     }
 
     final p = item.partida;
+    final jornada = provider.activePresupuesto?.jornada ?? 8.0;
     final puTotal = p.calculateUnitPrice();
     final duracionFija = p.rendimiento > 0 ? (1.0 / p.rendimiento) : 1.0;
 
@@ -1016,12 +1022,20 @@ class _DelphinCostosUnitariosScreenState
                       ),
                       icon: const Icon(Icons.playlist_add_check, size: 16),
                       label: const Text('Insertar en Presupuesto', style: TextStyle(fontSize: 11)),
-                      onPressed: () {
-                        provider.importPartidaFromLibrary(p);
-                        ScaffoldMessenger.of(context).showSnackBar(
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final ok = await provider.importPartidaFromLibrary(p);
+                        if (!mounted) return;
+                        messenger.showSnackBar(
                           SnackBar(
-                            content: Text('Partida "${p.description}" agregada al presupuesto activo'),
-                            backgroundColor: Colors.green.shade800,
+                            content: Text(
+                              ok
+                                  ? 'Partida "${p.description}" agregada al presupuesto activo'
+                                  : (provider.activePresupuesto == null
+                                      ? 'Seleccione primero un presupuesto activo.'
+                                      : 'El presupuesto activo está bloqueado (candado activo).'),
+                            ),
+                            backgroundColor: ok ? Colors.green.shade800 : Colors.orange.shade800,
                           ),
                         );
                       },
@@ -1186,7 +1200,12 @@ class _DelphinCostosUnitariosScreenState
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       InkWell(
-                        onTap: () => setState(() => _porRendimiento = true),
+                        onTap: () {
+                          setState(() {
+                            _porRendimiento = true;
+                            item.partida = item.partida.recalculateWithJornada(jornada);
+                          });
+                        },
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -1216,7 +1235,7 @@ class _DelphinCostosUnitariosScreenState
                         ),
                       ),
                       InkWell(
-                        onTap: () => _editarRendimientoPartida(item),
+                        onTap: () => _editarRendimientoPartida(item, jornada: jornada),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
@@ -1230,9 +1249,9 @@ class _DelphinCostosUnitariosScreenState
                           ),
                         ),
                       ),
-                      const Text(
-                        'Jornada: 8.00 h/día',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+                      Text(
+                        'Jornada: ${jornada.toStringAsFixed(2)} h/día',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
                       ),
                     ],
                   ),
@@ -1591,7 +1610,7 @@ class _DelphinCostosUnitariosScreenState
     );
   }
 
-  void _editarRendimientoPartida(DelphinCatalogCostItem item) {
+  void _editarRendimientoPartida(DelphinCatalogCostItem item, {double jornada = 8.0}) {
     final ctrl = TextEditingController(text: item.partida.rendimiento.toStringAsFixed(2));
     showDialog(
       context: context,
@@ -1612,7 +1631,10 @@ class _DelphinCostosUnitariosScreenState
               final r = double.tryParse(ctrl.text.replaceAll(',', '.')) ?? item.partida.rendimiento;
               if (r > 0) {
                 setState(() {
-                  item.partida = item.partida.copyWith(rendimiento: r).recalculateWithJornada(8.0);
+                  final updated = item.partida.copyWith(rendimiento: r);
+                  item.partida = _porRendimiento
+                      ? updated.recalculateWithJornada(jornada)
+                      : updated;
                 });
               }
               Navigator.pop(ctx);
@@ -2029,11 +2051,18 @@ class _DelphinCostosUnitariosScreenState
                                               TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancelar')),
                                               FilledButton(
                                                 onPressed: () {
-                                                  if (ctrl.text.trim().isNotEmpty) {
+                                                  final nuevoNombre = ctrl.text.trim().toUpperCase();
+                                                  if (nuevoNombre.isNotEmpty) {
                                                     setModal(() {
-                                                      target.descripcion = ctrl.text.trim().toUpperCase();
+                                                      target.descripcion = nuevoNombre;
                                                     });
-                                                    setState(() {});
+                                                    setState(() {
+                                                      for (final catItem in _catalogo) {
+                                                        if (catItem.groupCode == target.codigo) {
+                                                          catItem.groupName = nuevoNombre;
+                                                        }
+                                                      }
+                                                    });
                                                     Navigator.pop(dCtx);
                                                   }
                                                 },
@@ -2755,8 +2784,95 @@ class _DelphinCostosUnitariosScreenState
                                     padding: const EdgeInsets.symmetric(horizontal: 6),
                                   ),
                                   onPressed: () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Índices sincronizados con el catálogo oficial INEI')),
+                                    final pasteCtrl = TextEditingController();
+                                    showDialog(
+                                      context: ctx,
+                                      builder: (dCtx) => AlertDialog(
+                                        title: const Text('Importar / Sincronizar Índices INEI', style: TextStyle(fontSize: 15)),
+                                        content: SizedBox(
+                                          width: 380,
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              const Text(
+                                                'Pegue líneas en formato IU;Descripción (ej. 85;Material especial) o restaure los 80 IUs oficiales:',
+                                                style: TextStyle(fontSize: 11.5),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              TextField(
+                                                controller: pasteCtrl,
+                                                maxLines: 5,
+                                                decoration: const InputDecoration(
+                                                  hintText: '81;TUBERÍA HDPE\n82;GEOTEXTIL NO TEJIDO',
+                                                  border: OutlineInputBorder(),
+                                                  isDense: true,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () {
+                                              int restored = 0;
+                                              setModal(() {
+                                                for (final entry in FormulaService.nombresIUTotales.entries) {
+                                                  final code = entry.key.toString().padLeft(2, '0');
+                                                  if (!iusList.any((e) => e['iu'] == code)) {
+                                                    iusList.add({
+                                                      'iu': code,
+                                                      'nota': 'INEI Oficial',
+                                                      'desc': entry.value,
+                                                    });
+                                                    restored++;
+                                                  }
+                                                }
+                                                iusList.sort((a, b) => (a['iu'] ?? '').compareTo(b['iu'] ?? ''));
+                                              });
+                                              Navigator.pop(dCtx);
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                SnackBar(content: Text('Catálogo oficial INEI sincronizado ($restored IUs agregados).')),
+                                              );
+                                            },
+                                            child: const Text('Restaurar Oficiales'),
+                                          ),
+                                          TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancelar')),
+                                          FilledButton(
+                                            onPressed: () {
+                                              int imported = 0;
+                                              final lines = pasteCtrl.text.split(RegExp(r'\r?\n'));
+                                              setModal(() {
+                                                for (final rawLine in lines) {
+                                                  final line = rawLine.trim();
+                                                  if (line.isEmpty) continue;
+                                                  final sep = line.contains(';') ? ';' : (line.contains(',') ? ',' : '-');
+                                                  final parts = line.split(sep);
+                                                  if (parts.length < 2) continue;
+                                                  final iuNum = int.tryParse(parts.first.trim());
+                                                  final desc = parts.sublist(1).join(sep).trim();
+                                                  if (iuNum != null && desc.isNotEmpty) {
+                                                    final code = iuNum.toString().padLeft(2, '0');
+                                                    final idx = iusList.indexWhere((e) => e['iu'] == code);
+                                                    if (idx != -1) {
+                                                      iusList[idx]['desc'] = desc;
+                                                    } else {
+                                                      iusList.add({'iu': code, 'nota': 'Importado', 'desc': desc});
+                                                    }
+                                                    imported++;
+                                                  }
+                                                }
+                                                iusList.sort((a, b) => (a['iu'] ?? '').compareTo(b['iu'] ?? ''));
+                                              });
+                                              Navigator.pop(dCtx);
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                SnackBar(content: Text('Se importaron/actualizaron $imported Índices Unificados.')),
+                                              );
+                                            },
+                                            child: const Text('Importar'),
+                                          ),
+                                        ],
+                                      ),
                                     );
                                   },
                                   child: const Text('Importar', style: TextStyle(fontSize: 11)),
@@ -2946,8 +3062,77 @@ class _DelphinCostosUnitariosScreenState
                                 OutlinedButton(
                                   style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
                                   onPressed: () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Plantillas estándar de Delphin Express sincronizadas')),
+                                    final presets = <Map<String, String>>[
+                                      {
+                                        'nombre': 'OBRA POR CONTRATA ESTÁNDAR (S10)',
+                                        'modalidad': 'Contrata',
+                                        'ggFijos': '5.0',
+                                        'ggVar': '10.0',
+                                        'util': '8.0',
+                                        'igv': 'true',
+                                      },
+                                      {
+                                        'nombre': 'INFRAESTRUCTURA EDUCATIVA (PRONIED)',
+                                        'modalidad': 'Contrata',
+                                        'ggFijos': '3.5',
+                                        'ggVar': '9.5',
+                                        'util': '7.0',
+                                        'igv': 'true',
+                                      },
+                                      {
+                                        'nombre': 'OBRAS VIALES / CARRETERAS (PROVIAS)',
+                                        'modalidad': 'Contrata',
+                                        'ggFijos': '4.0',
+                                        'ggVar': '14.0',
+                                        'util': '10.0',
+                                        'igv': 'true',
+                                      },
+                                      {
+                                        'nombre': 'ADMINISTRACIÓN DIRECTA MUNICIPAL',
+                                        'modalidad': 'Administración Directa',
+                                        'ggFijos': '3.0',
+                                        'ggVar': '7.0',
+                                        'util': '0.0',
+                                        'igv': 'false',
+                                      },
+                                    ];
+                                    showDialog(
+                                      context: ctx,
+                                      builder: (dCtx) => AlertDialog(
+                                        title: const Text('Importar Plantilla Estándar Delphin', style: TextStyle(fontSize: 15)),
+                                        content: SizedBox(
+                                          width: 360,
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: presets.map((preset) {
+                                              return ListTile(
+                                                dense: true,
+                                                title: Text(preset['nombre']!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                                subtitle: Text(
+                                                  '${preset['modalidad']} • GG ${preset['ggFijos']}%+${preset['ggVar']}% • Ut. ${preset['util']}% • ${preset['igv'] == 'true' ? "Con IGV" : "Sin IGV"}',
+                                                  style: const TextStyle(fontSize: 10.5),
+                                                ),
+                                                trailing: const Icon(Icons.add_circle_outline, size: 18, color: Colors.blue),
+                                                onTap: () {
+                                                  setModal(() {
+                                                    if (!plantillas.any((e) => e['nombre'] == preset['nombre'])) {
+                                                      plantillas.add(Map<String, String>.from(preset));
+                                                      selectedIdx = plantillas.length - 1;
+                                                    }
+                                                  });
+                                                  Navigator.pop(dCtx);
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(content: Text('Plantilla "${preset['nombre']}" agregada.')),
+                                                  );
+                                                },
+                                              );
+                                            }).toList(),
+                                          ),
+                                        ),
+                                        actions: [
+                                          TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cerrar')),
+                                        ],
+                                      ),
                                     );
                                   },
                                   child: const Text('Importar plantilla', style: TextStyle(fontSize: 11)),
@@ -2959,25 +3144,94 @@ class _DelphinCostosUnitariosScreenState
                                       ? null
                                       : () {
                                           final pl = plantillas[selectedIdx];
-                                          final ctrl = TextEditingController(text: pl['nombre']);
+                                          final nombreCtrl = TextEditingController(text: pl['nombre']);
+                                          final ggFijosCtrl = TextEditingController(text: pl['ggFijos']);
+                                          final ggVarCtrl = TextEditingController(text: pl['ggVar']);
+                                          final utilCtrl = TextEditingController(text: pl['util']);
+                                          String modSel = pl['modalidad'] ?? 'Contrata';
+                                          bool igvSel = pl['igv'] == 'true';
                                           showDialog(
                                             context: ctx,
-                                            builder: (dCtx) => AlertDialog(
-                                              title: const Text('Editar Plantilla'),
-                                              content: TextField(
-                                                controller: ctrl,
-                                                decoration: const InputDecoration(labelText: 'Nombre', border: OutlineInputBorder()),
-                                              ),
-                                              actions: [
-                                                TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancelar')),
-                                                FilledButton(
-                                                  onPressed: () {
-                                                    setModal(() => pl['nombre'] = ctrl.text.trim().toUpperCase());
-                                                    Navigator.pop(dCtx);
-                                                  },
-                                                  child: const Text('Guardar'),
+                                            builder: (dCtx) => StatefulBuilder(
+                                              builder: (dCtx, setEditState) => AlertDialog(
+                                                title: const Text('Editar Plantilla de Pie'),
+                                                content: SingleChildScrollView(
+                                                  child: Column(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      TextField(
+                                                        controller: nombreCtrl,
+                                                        decoration: const InputDecoration(labelText: 'Nombre', border: OutlineInputBorder(), isDense: true),
+                                                      ),
+                                                      const SizedBox(height: 8),
+                                                      DropdownButtonFormField<String>(
+                                                        initialValue: modSel == 'Contrata' ? 'Contrata' : 'Administración Directa',
+                                                        decoration: const InputDecoration(labelText: 'Modalidad', border: OutlineInputBorder(), isDense: true),
+                                                        items: const [
+                                                          DropdownMenuItem(value: 'Contrata', child: Text('Contrata')),
+                                                          DropdownMenuItem(value: 'Administración Directa', child: Text('Administración Directa')),
+                                                        ],
+                                                        onChanged: (v) {
+                                                          if (v != null) setEditState(() => modSel = v);
+                                                        },
+                                                      ),
+                                                      const SizedBox(height: 8),
+                                                      Row(
+                                                        children: [
+                                                          Expanded(
+                                                            child: TextField(
+                                                              controller: ggFijosCtrl,
+                                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                              decoration: const InputDecoration(labelText: 'GG Fijos %', border: OutlineInputBorder(), isDense: true),
+                                                            ),
+                                                          ),
+                                                          const SizedBox(width: 8),
+                                                          Expanded(
+                                                            child: TextField(
+                                                              controller: ggVarCtrl,
+                                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                              decoration: const InputDecoration(labelText: 'GG Var %', border: OutlineInputBorder(), isDense: true),
+                                                            ),
+                                                          ),
+                                                          const SizedBox(width: 8),
+                                                          Expanded(
+                                                            child: TextField(
+                                                              controller: utilCtrl,
+                                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                              decoration: const InputDecoration(labelText: 'Utilidad %', border: OutlineInputBorder(), isDense: true),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                      CheckboxListTile(
+                                                        contentPadding: EdgeInsets.zero,
+                                                        dense: true,
+                                                        title: const Text('Aplicar I.G.V. (18%)'),
+                                                        value: igvSel,
+                                                        onChanged: (v) => setEditState(() => igvSel = v ?? true),
+                                                      ),
+                                                    ],
+                                                  ),
                                                 ),
-                                              ],
+                                                actions: [
+                                                  TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Cancelar')),
+                                                  FilledButton(
+                                                    onPressed: () {
+                                                      setModal(() {
+                                                        pl['nombre'] = nombreCtrl.text.trim().toUpperCase();
+                                                        pl['modalidad'] = modSel;
+                                                        pl['ggFijos'] = (double.tryParse(ggFijosCtrl.text.replaceAll(',', '.')) ?? 0.0).toStringAsFixed(2);
+                                                        pl['ggVar'] = (double.tryParse(ggVarCtrl.text.replaceAll(',', '.')) ?? 0.0).toStringAsFixed(2);
+                                                        pl['util'] = (double.tryParse(utilCtrl.text.replaceAll(',', '.')) ?? 0.0).toStringAsFixed(2);
+                                                        pl['igv'] = igvSel.toString();
+                                                      });
+                                                      Navigator.pop(dCtx);
+                                                    },
+                                                    child: const Text('Guardar'),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           );
                                         },
@@ -2999,37 +3253,41 @@ class _DelphinCostosUnitariosScreenState
                                 const SizedBox(height: 8),
                                 FilledButton(
                                   style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                                  onPressed: () {
+                                  onPressed: () async {
                                     final pl = plantillas[selectedIdx];
                                     final provider = context.read<PresupuestoProvider>();
+                                    final messenger = ScaffoldMessenger.of(context);
                                     final p = provider.activePresupuesto;
                                     if (p != null) {
-                                      provider.updatePiePresupuesto(
-                                        PiePresupuesto(
-                                          porcentajeGGFijos: double.parse(pl['ggFijos']!),
-                                          porcentajeGGVariables: double.parse(pl['ggVar']!),
-                                          porcentajeUtilidad: double.parse(pl['util']!),
-                                          aplicarIGV: pl['igv'] == 'true',
-                                          porcentajeIGV: 18.0,
-                                        ),
+                                      final pie = PiePresupuesto(
+                                        porcentajeGGFijos: double.tryParse((pl['ggFijos'] ?? '0').replaceAll(',', '.')) ?? 0.0,
+                                        porcentajeGGVariables: double.tryParse((pl['ggVar'] ?? '0').replaceAll(',', '.')) ?? 0.0,
+                                        porcentajeUtilidad: double.tryParse((pl['util'] ?? '0').replaceAll(',', '.')) ?? 0.0,
+                                        aplicarIGV: pl['igv'] == 'true',
+                                        porcentajeIGV: p.piePresupuesto.porcentajeIGV,
                                       );
-                                      provider.updatePresupuestoMetadata(
+                                      await provider.updatePresupuestoMetadata(
                                         p.copyWith(
+                                          usarGGDesagregado: false,
+                                          piePresupuesto: pie,
                                           modalidadEjecucion: pl['modalidad'] == 'Contrata'
                                               ? 'Por contrata'
                                               : 'Por administración directa',
                                         ),
                                       );
+                                      await provider.procesarPresupuesto();
                                     }
-                                    Navigator.pop(ctx);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          '✅ Plantilla "${pl['nombre']}" (${pl['modalidad']}) aplicada al presupuesto activo.',
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                    if (mounted) {
+                                      messenger.showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            '✅ Plantilla "${pl['nombre']}" (${pl['modalidad']}) aplicada al presupuesto activo.',
+                                          ),
+                                          backgroundColor: Colors.green.shade800,
                                         ),
-                                        backgroundColor: Colors.green.shade800,
-                                      ),
-                                    );
+                                      );
+                                    }
                                   },
                                   child: const Text('Abrir plantilla', style: TextStyle(fontSize: 11.5)),
                                 ),

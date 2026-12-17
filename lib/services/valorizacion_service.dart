@@ -1,3 +1,4 @@
+import '../utils/redondeo.dart';
 import '../models/partida.dart';
 import '../models/presupuesto.dart';
 import '../models/valorizacion.dart';
@@ -22,11 +23,11 @@ class LineaValorizacion {
   double get saldo => contratado - acumulado;
   double get pctAcumulado => contratado > 0 ? acumulado / contratado * 100 : 0;
   double get pu => partida.precioUnitario;
-  double get montoContratado => contratado * pu;
-  double get montoAnterior => anterior * pu;
-  double get montoActual => actual * pu;
-  double get montoAcumulado => acumulado * pu;
-  double get montoSaldo => saldo * pu;
+  double get montoContratado => Redondeo.monto(contratado * pu);
+  double get montoAnterior => Redondeo.monto(anterior * pu);
+  double get montoActual => Redondeo.monto(actual * pu);
+  double get montoAcumulado => Redondeo.monto(acumulado * pu);
+  double get montoSaldo => Redondeo.monto(saldo * pu);
 }
 
 class ResumenValorizacion {
@@ -55,8 +56,8 @@ class ResumenValorizacion {
   });
 
   double get cdAcumulado => cdAnterior + cdActual;
-  double get subtotalActual => cdActual + ggActual + utilidadActual;
-  double get totalActual => subtotalActual + reajuste + igvActual;
+  double get subtotalActual => Redondeo.monto(cdActual + ggActual + utilidadActual);
+  double get totalActual => Redondeo.monto(subtotalActual + reajuste + igvActual);
   double get pctActual => cdContratado > 0 ? cdActual / cdContratado * 100 : 0;
   double get pctAcumulado => cdContratado > 0 ? cdAcumulado / cdContratado * 100 : 0;
 }
@@ -72,24 +73,24 @@ class ValorizacionService {
         lineas.add(LineaValorizacion(
           partida: pa,
           subNombre: '${sub.code} ${sub.name}',
-          contratado: pa.metrado,
+          contratado: pa.metradoEfectivo,
           anterior: ant,
           actual: v.avances[pa.id] ?? 0,
         ));
       }
     }
     final pie = p.piePresupuesto;
-    final cdAct = lineas.fold(0.0, (s, l) => s + l.montoActual);
+    final cdAct = Redondeo.monto(lineas.fold(0.0, (s, l) => s + l.montoActual));
     final gg = pie.calcularGGTotal(cdAct);
     final ut = pie.calcularUtilidad(cdAct);
     final k = FormulaService.calcularK(p.formulaPolinomica, p.indicesBase, v.indicesActuales);
-    final reajuste = (cdAct + gg + ut) * (k - 1.0);
-    final igv = pie.aplicarIGV ? (cdAct + gg + ut + reajuste) * pie.porcentajeIGV / 100 : 0.0;
+    final reajuste = Redondeo.monto((cdAct + gg + ut) * (k - 1.0));
+    final igv = pie.aplicarIGV ? Redondeo.monto((cdAct + gg + ut + reajuste) * pie.porcentajeIGV / 100) : 0.0;
 
     return ResumenValorizacion(
       lineas: lineas,
-      cdContratado: lineas.fold(0.0, (s, l) => s + l.montoContratado),
-      cdAnterior: lineas.fold(0.0, (s, l) => s + l.montoAnterior),
+      cdContratado: Redondeo.monto(lineas.fold(0.0, (s, l) => s + l.montoContratado)),
+      cdAnterior: Redondeo.monto(lineas.fold(0.0, (s, l) => s + l.montoAnterior)),
       cdActual: cdAct,
       ggActual: gg,
       utilidadActual: ut,

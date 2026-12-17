@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../models/partida.dart';
 import '../utils/number_format_utils.dart';
 
@@ -17,8 +16,6 @@ class PartidaItemTile extends StatelessWidget {
   final bool isCollapsed;
   final int childCount;
   final VoidCallback? onToggleCollapse;
-
-  static final _currencyFormat = NumberFormat('#,##0.00', 'es_PE');
 
   const PartidaItemTile({
     super.key,
@@ -333,7 +330,7 @@ class PartidaItemTile extends StatelessWidget {
                                   children: [
                                     const TextSpan(text: 'Cant: '),
                                     TextSpan(
-                                      text: '${NumberFormatUtils.formatNumber(partida.metrado)} ',
+                                      text: '${NumberFormatUtils.formatNumber(partida.metradoEfectivo)} ',
                                       style: const TextStyle(fontWeight: FontWeight.w600),
                                     ),
                                     TextSpan(

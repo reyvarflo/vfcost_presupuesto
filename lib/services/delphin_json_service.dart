@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -10,6 +13,7 @@ import '../models/partida.dart';
 import '../models/presupuesto.dart';
 import '../models/resource.dart';
 import '../models/subpresupuesto.dart';
+import 'import_helpers.dart';
 
 class DelphinJsonService {
   static const _uuid = Uuid();
@@ -38,7 +42,7 @@ class DelphinJsonService {
           'descripcion': partida.description,
           'es_titulo': isTitle,
           'unidad': isTitle ? null : partida.unit,
-          'metrado': isTitle ? null : partida.metrado,
+          'metrado': isTitle ? null : partida.metradoEfectivo,
           'precio_unitario': isTitle ? null : partida.precioUnitario,
           'parcial': partida.costoParcial,
         };
@@ -71,8 +75,9 @@ class DelphinJsonService {
                 'descripcion': apu.resourceDescription,
                 'unidad': apu.unit,
                 'cuadrilla': apu.cuadrilla,
-                'cantidad': apu.cantidad,
-                'precio': apu.precioUnitario,
+                // %MO: Delphin guarda el porcentaje como cantidad y el subtotal de MO como precio
+                'cantidad': apu.isPercentageOfMO ? apu.percentageValue : apu.cantidad,
+                'precio': apu.isPercentageOfMO ? partida.subtotalMO : apu.precioUnitario,
                 'parcial': apu.calculateParcial(subtotalMO: partida.subtotalMO),
                 'indice_unificado': apu.unifiedIndex,
               };
@@ -86,21 +91,53 @@ class DelphinJsonService {
 
     final jsonString = const JsonEncoder.withIndent('  ').convert(data);
 
+    final sanitizedName = p.name.replaceAll(RegExp(r'[^\w\s-]'), '_').trim();
+    if (kIsWeb) {
+      if (share) {
+        final bytes = Uint8List.fromList(utf8.encode(jsonString));
+        await FilePicker.saveFile(
+          dialogTitle: 'Guardar Proyecto JSON Delphin Express (.json)',
+          fileName: '${sanitizedName}_Delphin.json',
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+        );
+      }
+      return null;
+    }
+
     Directory tempDir;
     try {
       tempDir = await getTemporaryDirectory();
     } catch (_) {
       tempDir = Directory.systemTemp;
     }
-    final sanitizedName = p.name.replaceAll(RegExp(r'[^\w\s-]'), '_').trim();
     final file = File('${tempDir.path}/${sanitizedName}_Delphin.json');
     await file.writeAsString(jsonString);
 
     if (share) {
-      await Share.shareXFiles(
-        [XFile(file.path, mimeType: 'application/json')],
-        subject: 'Presupuesto Delphin Express JSON - ${p.name}',
-      );
+      if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+        final bytes = Uint8List.fromList(utf8.encode(jsonString));
+        final uri = await FilePicker.saveFile(
+          dialogTitle: 'Guardar Proyecto JSON Delphin Express (.json)',
+          fileName: '${sanitizedName}_Delphin.json',
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+        );
+        if (uri != null) {
+          try {
+            final saved = File.fromUri(uri);
+            await saved.writeAsBytes(bytes, flush: true);
+            return saved;
+          } catch (_) {}
+        }
+      } else {
+        await Share.shareXFiles(
+          [XFile(file.path, mimeType: 'application/json')],
+          subject: 'Presupuesto Delphin Express JSON - ${p.name}',
+        );
+      }
     }
 
     return file;
@@ -158,17 +195,16 @@ class DelphinJsonService {
               rType = ResourceType.material;
             }
 
-            apuItems.add(ApuItem(
+            apuItems.add(ImportHelpers.crearApuItem(
               id: _uuid.v4(),
-              resourceId: _uuid.v4(),
-              resourceCode: rMap['codigo']?.toString() ?? '0101',
-              resourceDescription: rMap['descripcion']?.toString() ?? 'Insumo',
-              type: rType,
-              unit: rMap['unidad']?.toString() ?? 'und',
+              tipo: rType,
+              codigo: rMap['codigo']?.toString() ?? '0101',
+              descripcion: rMap['descripcion']?.toString() ?? 'Insumo',
+              unidad: rMap['unidad']?.toString() ?? 'und',
               cuadrilla: (rMap['cuadrilla'] as num?)?.toDouble() ?? 0.0,
               cantidad: (rMap['cantidad'] as num?)?.toDouble() ?? 1.0,
-              precioUnitario: (rMap['precio'] as num?)?.toDouble() ?? 0.0,
-              unifiedIndex: (rMap['indice_unificado'] as num?)?.toInt() ?? 39,
+              precio: (rMap['precio'] as num?)?.toDouble() ?? 0.0,
+              indiceUnificado: (rMap['indice_unificado'] as num?)?.toInt(),
             ));
           }
         }

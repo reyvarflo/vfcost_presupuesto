@@ -22,19 +22,53 @@ class StorageService {
       return [sample];
     }
 
+    List<dynamic> decoded;
     try {
-      final List<dynamic> decoded = jsonDecode(data);
-      final list = decoded.map((e) => Presupuesto.fromJson(e as Map<String, dynamic>)).toList();
-      if (list.isEmpty) {
+      decoded = jsonDecode(data) as List<dynamic>;
+    } catch (_) {
+      // El archivo completo está dañado: se respalda tal cual antes de seguir,
+      // para que el siguiente guardado no borre los proyectos del usuario.
+      await _respaldarDatosDanados(prefs, data);
+      return [SampleProjects.getSamplePresupuesto()];
+    }
+
+    // Cada proyecto se lee por separado: uno dañado no hace perder los demás.
+    final list = <Presupuesto>[];
+    final danados = <dynamic>[];
+    for (final e in decoded) {
+      try {
+        list.add(Presupuesto.fromJson(e as Map<String, dynamic>));
+      } catch (_) {
+        danados.add(e);
+      }
+    }
+    if (danados.isNotEmpty) {
+      await _respaldarDatosDanados(prefs, jsonEncode(danados));
+    }
+
+    if (list.isEmpty) {
+      if (danados.isEmpty) {
         final sample = SampleProjects.getSamplePresupuesto();
         await savePresupuestos([sample]);
         return [sample];
       }
-      return list;
-    } catch (e) {
-      final sample = SampleProjects.getSamplePresupuesto();
-      return [sample];
+      return [SampleProjects.getSamplePresupuesto()];
     }
+    return list;
+  }
+
+  static const String _keyRespaldoPrefix = 'vfcost_respaldo_danado_';
+
+  /// Guarda una copia de datos que no se pudieron leer (no se sobrescribe nunca).
+  static Future<void> _respaldarDatosDanados(SharedPreferences prefs, String raw) async {
+    final key = '$_keyRespaldoPrefix${DateTime.now().millisecondsSinceEpoch}';
+    await prefs.setString(key, raw);
+  }
+
+  /// Claves de respaldos de proyectos que no se pudieron leer.
+  static Future<List<String>> listarRespaldosDanados() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getKeys().where((k) => k.startsWith(_keyRespaldoPrefix)).toList()..sort();
   }
 
   /// Guarda la lista completa de presupuestos

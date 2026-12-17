@@ -399,6 +399,19 @@ class FormulaService {
   }
 
   /// IUs que intervienen en la fórmula
+  /// IU de la fórmula a los que les falta Io o Ir (su monomio no se reajusta).
+  static List<int> indicesFaltantes(
+    FormulaPolinomica f,
+    Map<int, double> indicesBase,
+    Map<int, double> indicesActuales,
+  ) {
+    return indicesDeFormula(f).where((iu) {
+      final io = indicesBase[iu];
+      final ir = indicesActuales[iu];
+      return io == null || io <= 0 || ir == null || ir <= 0;
+    }).toList();
+  }
+
   static List<int> indicesDeFormula(FormulaPolinomica f) {
     final set = <int>{};
     for (final m in f.monomios) {
@@ -434,6 +447,24 @@ class FormulaService {
   ) {
     final result = <int, double>{};
     if (partida.isTitle as bool) {
+      final startIdx = allPartidas.indexWhere(
+        (x) => identical(x, partida) || x.id == partida.id,
+      );
+      if (startIdx >= 0) {
+        final parentLevel = partida.level as int;
+        for (var i = startIdx + 1; i < allPartidas.length; i++) {
+          final child = allPartidas[i];
+          if ((child.level as int) <= parentLevel) break;
+          if (!(child.isTitle as bool)) {
+            final childMap = calcularMontosIUPorPartida(child, allPartidas);
+            for (final entry in childMap.entries) {
+              result[entry.key] = (result[entry.key] ?? 0.0) + entry.value;
+            }
+          }
+        }
+        return result;
+      }
+
       final prefix = '${partida.itemNumber}.';
       for (final child in allPartidas) {
         if (!(child.isTitle as bool) &&
